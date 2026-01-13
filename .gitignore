@@ -1,0 +1,14 @@
+.venv/
+downloaded_docs
+*.log
+*.tmp
+__pycache__/
+*.pyc
+.env
+temp_html_docs/
+temp_ice_docs/
+*.json
+*.html
+*.md
+*.pickle
+*.xlsx

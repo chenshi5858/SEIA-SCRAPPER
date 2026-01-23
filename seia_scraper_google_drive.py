@@ -50,10 +50,9 @@ OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')
 
 
 def authenticate_google_sheets():
-    """Authenticate with Google Sheets API using OAuth2.
-    Looks for token.pickle (cached credentials) or credentials.json (OAuth client config).
-    Returns authenticated gspread client.
-    """
+    # Authenticate with Google Sheets API using OAuth2.
+    # Looks for token.pickle (cached credentials) or credentials.json (OAuth client config).
+    # Returns authenticated gspread client.
     creds = None
     # The file token.pickle stores the user's access and refresh tokens
     if os.path.exists('token.pickle'):
@@ -88,10 +87,9 @@ def authenticate_google_sheets():
 
 
 def upload_file_to_drive(creds, file_path, file_name, folder_id):
-    """Upload a file to Google Drive folder.
-    Deletes existing file with same name before uploading.
-    Returns the shareable URL of the uploaded file.
-    """
+    # Upload a file to Google Drive folder.
+    # Deletes existing file with same name before uploading.
+    # Returns the shareable URL of the uploaded file.
     try:
         service = build('drive', 'v3', credentials=creds)
         
@@ -180,7 +178,7 @@ def download_file_from_drive(creds, file_id, save_path):
 
 
 def extract_file_id_from_drive_url(url):
-    """Extract file ID from Google Drive URL."""
+    # Extract file ID from Google Drive URL
     if not url:
         return None
     # Format: https://drive.google.com/file/d/FILE_ID/view
@@ -195,9 +193,9 @@ def extract_file_id_from_drive_url(url):
 
 
 def upload_file_to_openai(client, file_path, purpose='assistants'):
-    """Upload a file to OpenAI's Files API.
-    Returns the file ID or None if upload fails.
-    """
+    # Upload a file to OpenAI's Files API.
+    # Returns the file ID or None if upload fails.
+
     try:
         with open(file_path, 'rb') as f:
             file_response = client.files.create(
@@ -221,9 +219,8 @@ def delete_file_from_openai(client, file_id):
 
 
 def analyze_observation_with_openai(observation_file_path, ice_file_path, observation_metadata):
-    """Use OpenAI to extract observation content and find answer in ICE document.
-    Now accepts file paths instead of text content and uploads files to OpenAI API.
-    """
+    # Use OpenAI to extract observation content and find answer in ICE document.
+    # Accepts file paths instead of text content and uploads files to OpenAI API.
     if not OPENAI_API_KEY:
         return {
             'content': 'No se pudo analizar (falta API key de OpenAI)',
@@ -366,10 +363,10 @@ Entrega una respuesta concreta, clara y concisa."""
 
 
 def download_document(url, save_path, session):
-    """Download document from URL and save to local path.
-    Detects if document is PDF or HTML based on Content-Type or URL.
-    Returns tuple (success: bool, detected_extension: str).
-    """
+    # Download document from URL and save to local path.
+    # Detects if document is PDF or HTML based on Content-Type or URL.
+    # Returns tuple (success: bool, detected_extension: str).
+    # save_path: path without extension; function appends correct extension.
     if not url:
         return False, '.html'
     try:
@@ -394,7 +391,7 @@ def download_document(url, save_path, session):
 
 
 def extract_documents_from_evaluacion_html(html, base=BASE):
-    """Parse evaluation HTML and return list of observation documents."""
+    # Parse evaluation HTML and return list of observation documents. Used as a fallback if PAC-specific parser fails.
     soup = BeautifulSoup(html, 'lxml')
     result = []
     table = soup.find('table', id='detallelistado')
@@ -420,10 +417,10 @@ def extract_documents_from_evaluacion_html(html, base=BASE):
 
 
 def extract_documents_from_pac_html(html, base=BASE):
-    """Extract documents from a PAC / participación ciudadana HTML fragment.
-    Finds the table whose headers include 'Documento' and 'Remitido Por',
-    maps column indices and returns rows where 'Documento' contains 'Observacion'.
-    """
+    # Extract documents from a PAC / participación ciudadana HTML fragment.
+    # Finds the table whose headers include 'Documento' and 'Remitido Por',
+    # maps column indices and returns rows where 'Documento' contains 'Observacion'.
+
     soup = BeautifulSoup(html, 'lxml')
     result = []
 
@@ -490,7 +487,7 @@ def check_recursos_tab_from_soup(soup, base=BASE):
 
 
 def extract_expediente_id_from_url(url):
-    """Return the numeric id_expediente from a project URL, or empty string."""
+    # Return the numeric id_expediente from a project URL, or empty string
     if not url:
         return ''
     m = re.search(r'id_expediente=(\d+)', url)
@@ -498,9 +495,9 @@ def extract_expediente_id_from_url(url):
 
 
 def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=None):
-    """Search for 'Informe consolidado de la evaluación de impacto ambiental (ICE)' document in evaluation HTML.
-    Returns tuple (exists: bool, url: str).
-    """
+    # Search for 'Informe consolidado de la evaluación de impacto ambiental (ICE)' document in evaluation HTML.
+    # Returns tuple (exists: bool, url: str).
+    
     if not html and not expediente_id:
         return False, ''
     
@@ -539,7 +536,7 @@ def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=
     # If we have expediente_id, try multiple AJAX endpoints
     # Different projects use different endpoints to load documents
     if expediente_id and session:
-        ajax_endpoints = [
+        ajax_endpoints = [ # "Expediente de Evaluación de Impacto Ambiental" AJAX endpoints
             f'{base}/expediente/xhr_expediente2.php?id_expediente={expediente_id}',
             f'{base}/expediente/xhr_documentos.php?id_expediente={expediente_id}',
             f'{base}/expediente/xhr_expediente.php?id_expediente={expediente_id}'
@@ -570,7 +567,7 @@ def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=
     return False, ''
 
 
-def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentacion_max=None):
+def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentacion_max=None): # Main scraping function
     session = requests.Session()
     session.headers.update({'User-Agent': 'Mozilla/5.0 (compatible; SEIA-scraper/1.0)'} )
 
@@ -582,7 +579,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
     
     print('Requesting project list via AJAX endpoint...')
     while True:
-        payload = {
+        payload = { # AJAX search parameters
             'nombre': '',
             'titular': '',
             'folio': '',
@@ -597,8 +594,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             'sectores_economicos': '',
             'razoningreso': '',
             'id_tipoexpediente': FILTERS['id_tipoexpediente'],
-            'offset': page,
-            'limit': per_page,
+            'offset': page, # page number
+            'limit': per_page, # items per page
         }
         try:
             r = session.post(AJAX_SEARCH, data=payload, timeout=30)
@@ -608,7 +605,9 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             print('Error fetching AJAX page', page, e)
             break
 
-        data = js.get('data') if isinstance(js, dict) else None
+        data = js.get('data') if isinstance(js, dict) else None # Extract 'data' array
+        # the structure of  "data" is something like:
+        # [ { 'ID_EXPEDIENTE': '12345', 'EXPEDIENTE_URL_PPAL': 'https://...', ... }, ... ]
         if not data:
             break
         for row in data:
@@ -617,7 +616,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             if not url and row.get('ID_EXPEDIENTE'):
                 url = urljoin(BASE, f"/expediente/expediente.php?id_expediente={row.get('ID_EXPEDIENTE')}")
             if url:
-                all_projects.append({'url': url, 'meta': row})
+                all_projects.append({'url': url, 'meta': row}) # Append project URL and metadata
 
         print(f'Got {len(data)} rows from page {page}.')
         # stop when fewer than requested
@@ -630,7 +629,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
 
     # dedupe by URL while preserving order
     seen = set()
-    projects = []
+    projects = [] # list of unique project dicts
     for item in all_projects:
         u = item.get('url') if isinstance(item, dict) else item
         if u and u not in seen:
@@ -643,20 +642,19 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
 
     print(f'Found {len(projects)} unique project links.')
 
-    rows_out = []
-    fecha_info = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
+    rows_out = [] # list to store output rows
+    fecha_info = datetime.now().strftime('%d/%m/%Y %H:%M:%S') # current timestamp to record when data was fetched
     for idx, proj_item in enumerate(projects, 1):
         proj_url = proj_item.get('url')
         meta = proj_item.get('meta', {})
         print(f'Processing ({idx}/{len(projects)}): {proj_url}')
         try:
-            r = session.get(proj_url, timeout=30)
+            r = session.get(proj_url, timeout=30) # Fetch the project's main page
             r.raise_for_status()
-            soup = BeautifulSoup(r.text, 'lxml')
-            has_recursos, recursos_url = check_recursos_tab_from_soup(soup)
+            soup = BeautifulSoup(r.text, 'lxml') # Parse HTML
+            has_recursos, recursos_url = check_recursos_tab_from_soup(soup) # check for "Recursos Administrativos" tab
 
-            # find evaluation tab link
-            a_eval = soup.find('a', string=lambda s: s and 'Expediente de Evaluación' in s)
+            a_eval = soup.find('a', string=lambda s: s and 'Expediente de Evaluación' in s) # find "Expediente de Evaluación de Impacto Ambiental" tab link
             eval_url = None
             if a_eval and a_eval.get('href'):
                 eval_url = urljoin(BASE, a_eval['href'])
@@ -713,28 +711,22 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 })
                 continue
 
-            r2 = session.get(eval_url, timeout=30)
+            r2 = session.get(eval_url, timeout=30) # Fetch "Expediente de Evaluación Ambiental" page
             r2.raise_for_status()
             eval_soup = BeautifulSoup(r2.text, 'lxml')
 
             # Detect presence of "Participación Ciudadana" (PAC) button/link
+            # Only mark as "Sí" if the specific PAC button exists
             has_pac = False
-            # Check main project page and evaluation fragment for PAC indicators
             try:
-                if soup.find('button', id=lambda s: s and 'pac' in s.lower()):
+                # Check for the specific PAC button ID that indicates active participation
+                if eval_soup.find('button', id='btn_actividades_de_pac_'):
                     has_pac = True
-                elif soup.find('a', string=lambda s: s and 'participación ciudadana' in s.lower()):
+                elif eval_soup.find('button', id='btn_actividades_de_pac'):
                     has_pac = True
-                elif eval_soup.find('button', id=lambda s: s and 'pac' in s.lower()):
+                # Also check for onclick handlers with xhr_documentos_pac
+                elif eval_soup.find('button', attrs={'onclick': lambda v: v and 'xhr_documentos_pac' in v}):
                     has_pac = True
-                elif eval_soup.find('a', href=lambda h: h and 'xhr_documentos_pac.php' in h):
-                    has_pac = True
-                else:
-                    for tag in eval_soup.find_all(attrs={'onclick': True}):
-                        v = tag.get('onclick') or ''
-                        if 'xhr_documentos_pac' in v:
-                            has_pac = True
-                            break
             except Exception:
                 has_pac = False
 
@@ -760,7 +752,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             pac_html = None
             if pac_url:
                 try:
-                    rp = session.get(pac_url, timeout=30)
+                    rp = session.get(pac_url, timeout=30) # Fetch "Participación Ciudadana" documents page
                     rp.raise_for_status()
                     pac_html = rp.text
                 except Exception as e:
@@ -822,7 +814,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 })
                 
                 # Add multiple rows to observations table (one per document)
-                for d in docs:
+                for d in docs: # iterate over the project's observation documents
                     rows_observaciones.append({
                         'ID Expediente': expediente_id,
                         'URL Proyecto': proj_url,
@@ -905,11 +897,11 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         else:
             if not os.path.exists('credentials.json'):
                 print('⚠ No se encontró credentials.json. No se descargarán documentos.')
-            else:
+            else: # Run the OAuth flow to get new credentials
                 flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
-                creds = flow.run_local_server(port=0)
+                creds = flow.run_local_server(port=0) # open a local server for OAuth
                 with open('token.pickle', 'wb') as token:
-                    pickle.dump(creds, token)
+                    pickle.dump(creds, token) # Save the credentials for next time
     
     # Download and upload HTML documents if we have credentials
     if creds and not df_observaciones.empty:
@@ -917,10 +909,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         
         # Create temporary directory for downloads
         temp_dir = 'temp_html_docs'
-        os.makedirs(temp_dir, exist_ok=True)
+        os.makedirs(temp_dir, exist_ok=True) # make sure temp dir exists
         
         uploaded_count = 0
-        for idx, row in df_observaciones.iterrows():
+        for idx, row in df_observaciones.iterrows(): # iterate over observation documents
             doc_url = row.get('URL documento original', '')
             if not doc_url:
                 continue
@@ -930,10 +922,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             base_filename = f"{expediente_id}_obs_{idx}"
             
             # Download document with temporary extension
-            temp_path = os.path.join(temp_dir, base_filename + '_temp')
+            temp_path = os.path.join(temp_dir, base_filename + '_temp') # temp file path without extension
             
-            attempt = 0
-            final_temp_path = None
+            attempt = 0 # download/upload attempt counter
+            final_temp_path = None # final path with correct extension
             while True:
                 attempt += 1
                 print(f'  [{idx+1}/{len(df_observaciones)}] Descargando documento... intento {attempt}')
@@ -959,10 +951,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     
                     # Rename file with correct extension
                     final_filename = base_filename + extension
-                    final_temp_path = os.path.join(temp_dir, final_filename)
+                    final_temp_path = os.path.join(temp_dir, final_filename) # final file path with extension
 
                     try:
-                        os.rename(temp_path, final_temp_path)
+                        os.rename(temp_path, final_temp_path) # rename temp file to final name with extension
                     except:
                         final_temp_path = temp_path
                         final_filename = base_filename + '_temp'
@@ -1019,7 +1011,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             os.makedirs(temp_dir, exist_ok=True)
             
             ice_uploaded_count = 0
-            for idx, row in proyectos_con_ice.iterrows():
+            for idx, row in proyectos_con_ice.iterrows(): # iterate over projects with ICE documents
                 ice_url = row.get('URL ICE original', '')
                 if not ice_url:
                     continue
@@ -1035,7 +1027,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 final_temp_path = None
                 while True:
                     attempt += 1
-                    print(f'  [{ice_uploaded_count+1}/{len(proyectos_con_ice)}] Descargando ICE {expediente_id}... intento {attempt}')
+                    print(f'  [{ice_uploaded_count+1}/{len(proyectos_con_ice)}] Descargando ICE {expediente_id}... intento {attempt}') # iterate over ICE documents
                     
                     # Try to download if we don't have the file yet
                     if final_temp_path is None or not os.path.exists(final_temp_path):

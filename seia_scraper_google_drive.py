@@ -39,14 +39,44 @@ FILTERS = {
 
 # Google Sheets configuration
 SCOPES = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']
-SPREADSHEET_ID = '1zPdGORHPMbn4ScwwhAh_IV-hZIgRR2mCABnKM0rn-yM'
-DRIVE_FOLDER_ID = '1WixWt7FrkGOQSOBDTNKfgQploNfnlpVh'  # Folder for observation documents
-DRIVE_ICE_FOLDER_ID = '1ntpCk-NF1zCcWf7HBnJB6GP9DhKq6Zd0'  # Folder for ICE documents
-DRIVE_JSON_FOLDER_ID = '1dYwy-h0zatlBfX1O82gBdEPf3GNcqIbM'  # Folder for analysis JSON
+SPREADSHEET_ID = '11Ug3kT5VhpBO0550ahWtM38kyV-bsWD7RQqWXuDF0Rg' # For testing: 1cfueAdYKmZCN-2BotGEwbCjXo5rKnv-S For production: 1zPdGORHPMbn4ScwwhAh_IV-hZIgRR2mCABnKM0rn-yM
+DRIVE_FOLDER_ID = '1l9HMuN5Z5VMiR5sACjRq6Fvb-YgpyNaD'  # Folder for observation documents. For testing: 1l9HMuN5Z5VMiR5sACjRq6Fvb-YgpyNaD For production: 1WixWt7FrkGOQSOBDTNKfgQploNfnlpVh
+DRIVE_ICE_FOLDER_ID = '1x0wWbaPJUgrSLtvhQkjpOGrzQOrVKL79'  # Folder for ICE documents. For testing: 1x0wWbaPJUgrSLtvhQkjpOGrzQOrVKL79 For production: 1ntpCk-NF1zCcWf7HBnJB6GP9DhKq6Zd0
+DRIVE_EXPEDIENTE_FOLDER_ID = '1fznuEeRz4YFhoOXgYjBjEwXveb5Li6RF'  # Folder for expediente documents
+DRIVE_JSON_FOLDER_ID = '1uz2bCv492Q3G4qzI2C_SBZgTGSjF-DR9'  # Folder for analysis JSON (carpeta Mineria). For testing: 1uz2bCv492Q3G4qzI2C_SBZgTGSjF-DR9 For production: 1dYwy-h0zatlBfX1O82gBdEPf3GNcqIbM
 
 # Load environment variables
 load_dotenv()
 OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')
+
+# Global log file handle
+LOG_FILE = None
+
+def setup_logging():
+    """Initialize logging to file and console"""
+    global LOG_FILE
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    log_filename = f'scraper_log_{timestamp}.txt'
+    LOG_FILE = open(log_filename, 'w', encoding='utf-8')
+    log(f'=== SEIA Scraper Log - {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} ===\n')
+    return log_filename
+
+def log(message, print_to_console=True):
+    """Write message to both console and log file"""
+    global LOG_FILE
+    if print_to_console:
+        print(message)
+    if LOG_FILE:
+        LOG_FILE.write(message + '\n')
+        LOG_FILE.flush()  # Ensure immediate write
+
+def close_logging():
+    """Close log file"""
+    global LOG_FILE
+    if LOG_FILE:
+        log(f'\n=== Log finalizado - {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} ===')
+        LOG_FILE.close()
+        LOG_FILE = None
 
 
 def authenticate_google_sheets():
@@ -86,21 +116,44 @@ def authenticate_google_sheets():
     return client
 
 
-def upload_file_to_drive(creds, file_path, file_name, folder_id):
+def check_file_exists_in_drive(creds, file_name, folder_id):
+    """
+    Check if a file already exists in Google Drive folder.
+    Returns (exists: bool, file_id: str, web_view_link: str)
+    """
+    try:
+        service = build('drive', 'v3', credentials=creds)
+        query = f"name='{file_name}' and '{folder_id}' in parents and trashed=false"
+        results = service.files().list(q=query, fields='files(id, name, webViewLink)').execute()
+        existing_files = results.get('files', [])
+        
+        if existing_files:
+            return True, existing_files[0]['id'], existing_files[0].get('webViewLink', '')
+        return False, None, None
+    except Exception as e:
+        print(f'  - Error checking file in Drive: {e}')
+        return False, None, None
+
+
+def upload_file_to_drive(creds, file_path, file_name, folder_id, skip_if_exists=False):
     # Upload a file to Google Drive folder.
-    # Deletes existing file with same name before uploading.
+    # If skip_if_exists=True, returns existing URL without re-uploading.
+    # If skip_if_exists=False, deletes existing file before uploading (old behavior).
     # Returns the shareable URL of the uploaded file.
     try:
         service = build('drive', 'v3', credentials=creds)
         
-        # Check if file already exists and delete it
-        query = f"name='{file_name}' and '{folder_id}' in parents and trashed=false"
-        results = service.files().list(q=query, fields='files(id, name)').execute()
-        existing_files = results.get('files', [])
+        # Check if file already exists
+        exists, file_id, existing_url = check_file_exists_in_drive(creds, file_name, folder_id)
         
-        for existing_file in existing_files:
-            print(f'    - Eliminando archivo existente: {existing_file["name"]}')
-            service.files().delete(fileId=existing_file['id']).execute()
+        if exists and skip_if_exists:
+            print(f'    ✓ Archivo ya existe en Drive, usando existente')
+            return existing_url
+        
+        # Delete existing file if present (old behavior)
+        if exists and not skip_if_exists:
+            print(f'    - Eliminando archivo existente: {file_name}')
+            service.files().delete(fileId=file_id).execute()
         
         # Determine MIME type based on file extension
         if file_name.lower().endswith('.pdf'):
@@ -179,7 +232,7 @@ def download_file_from_drive(creds, file_id, save_path):
 
 def extract_file_id_from_drive_url(url):
     # Extract file ID from Google Drive URL
-    if not url:
+    if not url or not isinstance(url, str) or pd.isna(url):
         return None
     # Format: https://drive.google.com/file/d/FILE_ID/view
     match = re.search(r'/file/d/([^/]+)', url)
@@ -567,7 +620,129 @@ def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=
     return False, ''
 
 
-def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentacion_max=None): # Main scraping function
+def get_expediente_documents(expediente_id, session):
+    """
+    Extrae todos los documentos de la pestaña "Expediente de Evaluación de Impacto Ambiental"
+    Intenta múltiples endpoints porque SEIA usa diferentes URLs para proyectos nuevos vs antiguos.
+    
+    Retorna lista de diccionarios con:
+    - N°, Folio, Remitido por, Destinatario, Fecha, URL Documento
+    """
+    result = []
+    
+    if not expediente_id:
+        return result
+    
+    # SEIA usa diferentes endpoints según la antigüedad del proyecto:
+    # 1. Proyectos nuevos: xhr_documentos.php devuelve la tabla directamente
+    # 2. Proyectos antiguos: xhr_expediente.php o xhr_expediente2.php
+    # 3. Como último recurso: página principal con tabla ya renderizada
+    endpoints = [
+        ('xhr_documentos.php', f'https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente={expediente_id}'),
+        ('xhr_expediente2.php', f'https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente={expediente_id}'),
+        ('xhr_expediente.php', f'https://seia.sea.gob.cl/expediente/xhr_expediente.php?id_expediente={expediente_id}'),
+        ('expedientesEvaluacion.php', f'https://seia.sea.gob.cl/expediente/expedientesEvaluacion.php?modo=ficha&id_expediente={expediente_id}'),
+    ]
+    
+    soup = None
+    used_endpoint = None
+    
+    # Intentar cada endpoint hasta encontrar uno que funcione
+    for endpoint_name, xhr_url in endpoints:
+        try:
+            log(f'  - Intentando endpoint {endpoint_name}...')
+            resp = session.get(xhr_url, timeout=30)
+            
+            if resp.status_code != 200:
+                log(f'    ⚠ HTTP {resp.status_code} en {endpoint_name}')
+                continue
+            
+            soup = BeautifulSoup(resp.text, 'lxml')
+            
+            # Buscar la tabla - intentar varios IDs y clases comunes
+            table = soup.find('table', id='tbldocumentos')
+            if not table:
+                table = soup.find('table', id='busqueda_expediente')
+            if not table:
+                table = soup.find('table', class_='tabla-dinamica')
+            if not table:
+                # Buscar cualquier tabla que tenga las columnas esperadas
+                tables = soup.find_all('table')
+                for t in tables:
+                    headers = [th.get_text(strip=True).lower() for th in t.select('thead th')]
+                    if headers and any('folio' in h for h in headers) and any('documento' in h for h in headers):
+                        table = t
+                        break
+            
+            # Si encontramos tabla, usamos este endpoint
+            if table:
+                used_endpoint = endpoint_name
+                log(f'    ✓ Tabla encontrada en {endpoint_name}')
+                break
+            else:
+                log(f'    ⚠ No se encontró tabla en {endpoint_name}')
+                
+        except Exception as e:
+            log(f'    ⚠ Error en {endpoint_name}: {str(e)}')
+            continue
+    
+    # Si ningún endpoint funcionó, retornar vacío
+    if not table or not soup:
+        print(f'    ⚠ No se encontró tabla de expediente en ningún endpoint')
+        return result
+    
+    try:
+        # Extraer headers
+        headers = [th.get_text(strip=True) for th in table.select('thead th')]
+        
+        # Identificar índices de columnas
+        idx_numero = next((i for i, h in enumerate(headers) if 'N°' in h or 'Nº' in h or 'N°' in h), None)
+        idx_folio = next((i for i, h in enumerate(headers) if 'folio' in h.lower()), None)
+        idx_remitido = next((i for i, h in enumerate(headers) if 'remitido' in h.lower()), None)
+        idx_destinatario = next((i for i, h in enumerate(headers) if 'destinatario' in h.lower() or 'destinado' in h.lower()), None)
+        idx_fecha = next((i for i, h in enumerate(headers) if 'fecha' in h.lower()), None)
+        idx_documento = next((i for i, h in enumerate(headers) if 'documento' in h.lower()), None)
+        
+        # Extraer datos
+        for tr in table.select('tbody tr'):
+            cols = tr.find_all('td')
+            if len(cols) < 3:
+                continue
+            
+            numero = cols[idx_numero].get_text(strip=True) if idx_numero is not None and idx_numero < len(cols) else ''
+            folio = cols[idx_folio].get_text(strip=True) if idx_folio is not None and idx_folio < len(cols) else ''
+            remitido = cols[idx_remitido].get_text(strip=True) if idx_remitido is not None and idx_remitido < len(cols) else ''
+            destinatario = cols[idx_destinatario].get_text(strip=True) if idx_destinatario is not None and idx_destinatario < len(cols) else ''
+            fecha = cols[idx_fecha].get_text(strip=True) if idx_fecha is not None and idx_fecha < len(cols) else ''
+            
+            # Extraer URL del documento (puede estar en un link dentro de la celda)
+            doc_url = ''
+            if idx_documento is not None and idx_documento < len(cols):
+                doc_link = cols[idx_documento].find('a', href=True)
+                if doc_link:
+                    doc_url = urljoin('https://seia.sea.gob.cl/', doc_link['href'])
+            
+            # Agregar TODAS las filas, incluso si tienen campos vacíos
+            # Solo verificar que haya al menos una URL de documento
+            if doc_url:
+                result.append({
+                    'N°': numero,
+                    'Folio': folio,
+                    'Remitido por': remitido,
+                    'Destinatario': destinatario,
+                    'Fecha': fecha,
+                    'URL Documento': doc_url
+                })
+        
+        log(f'    ✓ Encontrados {len(result)} documentos de expediente')
+        
+    except Exception as e:
+        log(f'    ⚠ Error extrayendo documentos de expediente: {e}')
+    
+    return result
+
+
+def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentacion_max=None, skip_analysis=False, incremental=False): # Main scraping function
     session = requests.Session()
     session.headers.update({'User-Agent': 'Mozilla/5.0 (compatible; SEIA-scraper/1.0)'} )
 
@@ -576,6 +751,60 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
     per_page = 50
     rows_out = []  # Project-level data (one row per project)
     rows_observaciones = []  # Observation documents (one row per document)
+    rows_expediente = []  # Expediente documents (one row per document)
+    
+    # Load existing data if incremental mode
+    existing_proyectos = {}
+    existing_observaciones = {}
+    existing_expediente = {}
+    change_log = []
+    
+    if incremental and os.path.exists(out_xlsx):
+        print(f'\n🔄 MODO INCREMENTAL: Cargando datos existentes de {out_xlsx}')
+        try:
+            df_existing_proyectos = pd.read_excel(out_xlsx, sheet_name='Proyectos')
+            df_existing_observaciones = pd.read_excel(out_xlsx, sheet_name='Observaciones')
+            
+            # Try to load Expediente sheet if exists
+            try:
+                df_existing_expediente = pd.read_excel(out_xlsx, sheet_name='Archivos Expediente')
+                for _, row in df_existing_expediente.iterrows():
+                    # Use expediente_id + URL as key
+                    key = f"{row['ID Expediente']}|{row.get('URL Documento', '')}"
+                    existing_expediente[key] = row.to_dict()
+                print(f'  ✓ Cargados {len(existing_expediente)} documentos de expediente existentes')
+            except Exception:
+                print(f'  ℹ No se encontró hoja "Archivos Expediente" (se creará)')
+            
+            # Index by ID for quick lookup
+            for _, row in df_existing_proyectos.iterrows():
+                existing_proyectos[str(row['ID Expediente'])] = row.to_dict()
+            
+            for _, row in df_existing_observaciones.iterrows():
+                # Use same key format as comparison: expediente_id + URL original
+                key = f"{row['ID Expediente']}|{row.get('URL documento original', '')}"
+                existing_observaciones[key] = row.to_dict()
+            
+            print(f'  ✓ Cargados {len(existing_proyectos)} proyectos y {len(existing_observaciones)} observaciones existentes')
+            
+            # Create change log file
+            log_filename = f'cambios_{datetime.now().strftime("%Y%m%d_%H%M%S")}.log'
+            change_log.append(f"=== LOG DE CAMBIOS - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+            change_log.append(f"Archivo base: {out_xlsx}\n")
+            change_log.append(f"Proyectos existentes: {len(existing_proyectos)}\n")
+            change_log.append(f"Observaciones existentes: {len(existing_observaciones)}\n\n")
+            
+        except Exception as e:
+            print(f'  ⚠ Error cargando datos existentes: {e}')
+            print(f'  Continuando en modo normal (sin incremental)')
+            incremental = False
+            existing_proyectos = {}
+            existing_observaciones = {}
+    
+    elif incremental and not os.path.exists(out_xlsx):
+        print(f'\n⚠ Modo incremental solicitado pero {out_xlsx} no existe')
+        print(f'  Continuando en modo normal (creará archivo nuevo)')
+        incremental = False
     
     print('Requesting project list via AJAX endpoint...')
     while True:
@@ -647,7 +876,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
     for idx, proj_item in enumerate(projects, 1):
         proj_url = proj_item.get('url')
         meta = proj_item.get('meta', {})
-        print(f'Processing ({idx}/{len(projects)}): {proj_url}')
+        log(f'Processing ({idx}/{len(projects)}): {proj_url}')
         try:
             r = session.get(proj_url, timeout=30) # Fetch the project's main page
             r.raise_for_status()
@@ -787,8 +1016,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
 
                 expediente_id = extract_expediente_id_from_url(proj_url)
                 
-                # Add ONE row to projects table
-                rows_out.append({
+                # Prepare project data
+                project_data = {
                     'ID Expediente': expediente_id,
                     'URL Proyecto (Participación ciudadana)': proj_url,
                     'Nombre del Proyecto': nombre,
@@ -811,11 +1040,44 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     'Participación Ciudadana': 'Sí' if has_pac else 'No',
                     '# Observaciones': len(docs),
                     'Posee Observaciones': 'Sí'
-                })
+                }
+                
+                # Check for changes in incremental mode
+                if incremental and expediente_id in existing_proyectos:
+                    existing = existing_proyectos[expediente_id]
+                    changes = []
+                    
+                    # Compare ALL fields except ID and local URLs (which are keys or generated)
+                    fields_to_exclude = ['ID Expediente', 'URL ICE local']
+                    
+                    for field in project_data.keys():
+                        if field not in fields_to_exclude:
+                            old_val = str(existing.get(field, ''))
+                            new_val = str(project_data.get(field, ''))
+                            if old_val != new_val:
+                                changes.append(f"  - {field}: '{old_val}' → '{new_val}'")
+                    
+                    if changes:
+                        change_log.append(f"\n[PROYECTO ACTUALIZADO] {expediente_id} - {nombre}\n")
+                        change_log.extend([c + '\n' for c in changes])
+                        log(f'  🔄 Proyecto actualizado: {expediente_id} ({len(changes)} cambios)')
+                    else:
+                        print(f'  ✓ Proyecto sin cambios: {expediente_id}')
+                    
+                    # Keep existing URL ICE local if present
+                    if existing.get('URL ICE local'):
+                        project_data['URL ICE local'] = existing['URL ICE local']
+                
+                elif incremental:
+                    change_log.append(f"\n[PROYECTO NUEVO] {expediente_id} - {nombre}\n")
+                    print(f'  ✨ Nuevo proyecto: {expediente_id}')
+                
+                # Add project row
+                rows_out.append(project_data)
                 
                 # Add multiple rows to observations table (one per document)
                 for d in docs: # iterate over the project's observation documents
-                    rows_observaciones.append({
+                    obs_data = {
                         'ID Expediente': expediente_id,
                         'URL Proyecto': proj_url,
                         'Nombre del Proyecto': nombre,
@@ -826,7 +1088,42 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'Fecha': d.get('Fecha',''),
                         'URL documento original': d.get('DocURL',''),
                         'URL documento descarga': ''  # Will be populated after download/upload
-                    })
+                    }
+                    
+                    # Check for changes in incremental mode for observations
+                    if incremental:
+                        # Create unique key for observation (expediente + original URL)
+                        obs_key = f"{expediente_id}|{d.get('DocURL','')}"
+                        
+                        if obs_key in existing_observaciones:
+                            existing_obs = existing_observaciones[obs_key]
+                            obs_changes = []
+                            
+                            # Compare ALL fields except URL documento descarga (generated)
+                            fields_to_exclude_obs = ['URL documento descarga']
+                            
+                            for field in obs_data.keys():
+                                if field not in fields_to_exclude_obs:
+                                    old_val = str(existing_obs.get(field, ''))
+                                    new_val = str(obs_data.get(field, ''))
+                                    if old_val != new_val:
+                                        obs_changes.append(f"    - {field}: '{old_val}' → '{new_val}'")
+                            
+                            if obs_changes:
+                                doc_url_short = d.get('DocURL','')[:80] + '...' if len(d.get('DocURL','')) > 80 else d.get('DocURL','')
+                                change_log.append(f"\n  [OBSERVACIÓN ACTUALIZADA] {expediente_id} - Documento: {doc_url_short}\n")
+                                change_log.extend([c + '\n' for c in obs_changes])
+                            
+                            # Keep existing URL documento descarga if present
+                            if existing_obs.get('URL documento descarga'):
+                                obs_data['URL documento descarga'] = existing_obs['URL documento descarga']
+                        else:
+                            # New observation
+                            doc_url_short = d.get('DocURL','')[:80] + '...' if len(d.get('DocURL','')) > 80 else d.get('DocURL','')
+                            change_log.append(f"\n  [OBSERVACIÓN NUEVA] {expediente_id} - Documento: {doc_url_short}\n")
+                    
+                    rows_observaciones.append(obs_data)
+            
             else:
                 # No documents found in evaluation/PAC — still record project metadata
                 nombre = meta.get('EXPEDIENTE_NOMBRE') or ''
@@ -872,16 +1169,85 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     '# Observaciones': 0,
                     'Posee Observaciones': 'No'
                 })
+            
+            # Extract expediente documents for ALL projects (regardless of PAC documents)
+            log(f'\n  📄 Extrayendo documentos de expediente para {expediente_id}...')
+            try:
+                exp_docs = get_expediente_documents(expediente_id, session)
+                
+                if exp_docs:
+                    log(f'    ✓ Se extraerán {len(exp_docs)} documentos de expediente')
+                else:
+                    log(f'    ⚠ No se encontraron documentos de expediente para este proyecto')
+                
+                if exp_docs:
+                    # Add multiple rows to expediente table (one per document)
+                    for exp_doc in exp_docs:
+                        exp_data = {
+                            'ID Expediente': expediente_id,
+                            'URL Proyecto': proj_url,
+                            'Nombre del Proyecto': nombre,
+                            'Año Presentación': anio_present,
+                            'N°': exp_doc.get('N°', ''),
+                            'Folio': exp_doc.get('Folio', ''),
+                            'Remitido por': exp_doc.get('Remitido por', ''),
+                            'Destinatario': exp_doc.get('Destinatario', ''),
+                            'Fecha de generación / Fecha de Of. Partes': exp_doc.get('Fecha', ''),
+                            'URL Documento': exp_doc.get('URL Documento', ''),
+                            'URL documento descarga': ''  # Will be populated after download/upload
+                        }
+                        
+                        # Check for changes in incremental mode for expediente
+                        if incremental:
+                            # Create unique key for expediente document (expediente + original URL)
+                            exp_key = f"{expediente_id}|{exp_doc.get('URL Documento', '')}"
+                            
+                            if exp_key in existing_expediente:
+                                existing_exp = existing_expediente[exp_key]
+                                exp_changes = []
+                                
+                                # Compare ALL fields except URL documento descarga (generated)
+                                fields_to_exclude_exp = ['URL documento descarga']
+                                
+                                for field in exp_data.keys():
+                                    if field not in fields_to_exclude_exp:
+                                        old_val = str(existing_exp.get(field, ''))
+                                        new_val = str(exp_data.get(field, ''))
+                                        if old_val != new_val:
+                                            exp_changes.append(f"    - {field}: '{old_val}' → '{new_val}'")
+                                
+                                if exp_changes:
+                                    doc_url_short = exp_doc.get('URL Documento', '')[:80] + '...' if len(exp_doc.get('URL Documento', '')) > 80 else exp_doc.get('URL Documento', '')
+                                    change_log.append(f"\n  [EXPEDIENTE ACTUALIZADO] {expediente_id} - Documento: {doc_url_short}\n")
+                                    change_log.extend([c + '\n' for c in exp_changes])
+                                
+                                # Keep existing URL documento descarga if present
+                                if existing_exp.get('URL documento descarga'):
+                                    exp_data['URL documento descarga'] = existing_exp['URL documento descarga']
+                            else:
+                                # New expediente document
+                                doc_url_short = exp_doc.get('URL Documento', '')[:80] + '...' if len(exp_doc.get('URL Documento', '')) > 80 else exp_doc.get('URL Documento', '')
+                                change_log.append(f"\n  [EXPEDIENTE NUEVO] {expediente_id} - Documento: {doc_url_short}\n")
+                        
+                        rows_expediente.append(exp_data)
+                else:
+                    log(f'  ℹ No se encontraron documentos de expediente para {expediente_id}')
+            
+            except Exception as e:
+                log(f'  ⚠ Error extrayendo documentos de expediente: {e}')
 
         except Exception as e:
             print(f'Error procesando {proj_url}: {e}')
 
-    # Create two DataFrames
+    # Create three DataFrames
     df_proyectos = pd.DataFrame(rows_out)
     df_observaciones = pd.DataFrame(rows_observaciones)
+    df_expediente = pd.DataFrame(rows_expediente)
     
     print(f'\nDataFrames created:')
     print(f'  - Proyectos: {len(df_proyectos)} rows')
+    print(f'  - Observaciones: {len(df_observaciones)} rows')
+    print(f'  - Expediente: {len(df_expediente)} rows')
     print(f'  - Observaciones: {len(df_observaciones)} rows')
     
     # Authenticate and get credentials for Drive operations
@@ -905,7 +1271,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
     
     # Download and upload HTML documents if we have credentials
     if creds and not df_observaciones.empty:
-        print(f'\nDescargando y subiendo {len(df_observaciones)} documentos HTML...')
+        log(f'\nDescargando y subiendo {len(df_observaciones)} documentos HTML...')
         
         # Create temporary directory for downloads
         temp_dir = 'temp_html_docs'
@@ -962,7 +1328,22 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     print(f'    - Tipo detectado: {extension[1:].upper()}')
                 
                 # Try to upload to Google Drive
-                drive_url = upload_file_to_drive(creds, final_temp_path, final_filename, DRIVE_FOLDER_ID)
+                # In incremental mode, check if file already exists in existing data
+                skip_upload = False
+                if incremental:
+                    # Use same key format as comparison: expediente_id + URL original
+                    obs_key = f"{expediente_id}|{row.get('URL documento original', '')}"
+                    if obs_key in existing_observaciones:
+                        existing_url = existing_observaciones[obs_key].get('URL documento descarga', '')
+                        if existing_url and 'drive.google.com' in str(existing_url):
+                            # File already uploaded, reuse URL
+                            drive_url = existing_url
+                            skip_upload = True
+                            print(f'    ✓ Usando archivo existente de Drive')
+                
+                if not skip_upload:
+                    drive_url = upload_file_to_drive(creds, final_temp_path, final_filename, DRIVE_FOLDER_ID, skip_if_exists=incremental)
+                
                 if drive_url:
                     df_observaciones.at[idx, 'URL documento descarga'] = drive_url
                     uploaded_count += 1
@@ -996,7 +1377,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         except:
             pass
         
-        print(f'\n✓ Documentos de observaciones subidos exitosamente: {uploaded_count}/{len(df_observaciones)}')
+        log(f'\n✓ Documentos de observaciones subidos exitosamente: {uploaded_count}/{len(df_observaciones)}')
     
     # Download and upload ICE documents if we have credentials
     if creds and not df_proyectos.empty:
@@ -1004,7 +1385,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         proyectos_con_ice = df_proyectos[df_proyectos['URL ICE original'].notna() & (df_proyectos['URL ICE original'] != '')]
         
         if len(proyectos_con_ice) > 0:
-            print(f'\nDescargando y subiendo {len(proyectos_con_ice)} documentos ICE...')
+            log(f'\nDescargando y subiendo {len(proyectos_con_ice)} documentos ICE...')
             
             # Create temporary directory for downloads
             temp_dir = 'temp_ice_docs'
@@ -1061,7 +1442,17 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         print(f'    - Tipo detectado: {extension[1:].upper()}')
                     
                     # Try to upload to Google Drive
-                    drive_url = upload_file_to_drive(creds, final_temp_path, final_filename, DRIVE_ICE_FOLDER_ID)
+                    # Check if ICE already uploaded in incremental mode
+                    skip_upload = False
+                    if incremental and expediente_id in existing_proyectos:
+                        existing_ice_url = existing_proyectos[expediente_id].get('URL ICE local', '')
+                        if existing_ice_url and 'drive.google.com' in str(existing_ice_url):
+                            drive_url = existing_ice_url
+                            skip_upload = True
+                            print(f'    ✓ Usando ICE existente de Drive')
+                    
+                    if not skip_upload:
+                        drive_url = upload_file_to_drive(creds, final_temp_path, final_filename, DRIVE_ICE_FOLDER_ID, skip_if_exists=incremental)
                     if drive_url:
                         df_proyectos.at[idx, 'URL ICE local'] = drive_url
                         ice_uploaded_count += 1
@@ -1095,73 +1486,277 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             except:
                 pass
             
-            print(f'\n✓ Documentos ICE subidos exitosamente: {ice_uploaded_count}/{len(proyectos_con_ice)}')
+            log(f'\n✓ Documentos ICE subidos exitosamente: {ice_uploaded_count}/{len(proyectos_con_ice)}')
     
-    # Authenticate and open Google Sheet
-    print('\nAuthenticating with Google Sheets...')
+    # Download and upload Expediente documents if we have credentials
+    if creds and not df_expediente.empty:
+        log(f'\nDescargando y subiendo {len(df_expediente)} documentos de expediente...')
+        
+        # Create temporary directory for downloads
+        temp_dir = 'temp_expediente_docs'
+        os.makedirs(temp_dir, exist_ok=True)
+        
+        expediente_uploaded_count = 0
+        for idx, row in df_expediente.iterrows():
+            doc_url = row.get('URL Documento', '')
+            if not doc_url:
+                continue
+            
+            # Generate base filename from expediente ID and folio
+            expediente_id = row.get('ID Expediente', 'unknown')
+            folio = row.get('Folio', 'sin_folio')
+            # Clean folio for filename (remove special characters)
+            folio_clean = ''.join(c if c.isalnum() else '_' for c in str(folio))
+            base_filename = f"{expediente_id}_exp_{folio_clean}_{idx}"
+            
+            # Download document with temporary extension
+            temp_path = os.path.join(temp_dir, base_filename + '_temp')
+            
+            attempt = 0
+            final_temp_path = None
+            while True:
+                attempt += 1
+                print(f'  [{idx+1}/{len(df_expediente)}] Descargando documento expediente... intento {attempt}')
+                
+                # Try to download if we don't have the file yet
+                if final_temp_path is None or not os.path.exists(final_temp_path):
+                    success, extension = download_document(doc_url, temp_path, session)
+                    if not success:
+                        # Remove any partial file and retry after backoff
+                        try:
+                            if os.path.exists(temp_path):
+                                os.remove(temp_path)
+                        except:
+                            pass
+                        backoff = min(60, 3 * (2 ** (attempt - 1)))
+                        print(f"    - Error descargando, reintentando en {backoff}s...")
+                        try:
+                            time.sleep(backoff)
+                        except KeyboardInterrupt:
+                            print('    - Interrumpido por usuario durante reintentos. Saltando archivo.')
+                            break
+                        continue
+                    
+                    # Rename file with correct extension
+                    final_filename = base_filename + extension
+                    final_temp_path = os.path.join(temp_dir, final_filename)
+
+                    try:
+                        os.rename(temp_path, final_temp_path)
+                    except:
+                        final_temp_path = temp_path
+                        final_filename = base_filename + '_temp'
+
+                    print(f'    - Tipo detectado: {extension[1:].upper()}')
+                
+                # Try to upload to Google Drive
+                # In incremental mode, check if file already exists in existing data
+                skip_upload = False
+                if incremental:
+                    exp_key = f"{expediente_id}|{row.get('URL Documento', '')}"
+                    if exp_key in existing_expediente:
+                        existing_url = existing_expediente[exp_key].get('URL documento descarga', '')
+                        if existing_url and 'drive.google.com' in str(existing_url):
+                            drive_url = existing_url
+                            skip_upload = True
+                            print(f'    ✓ Usando archivo existente de Drive')
+                
+                if not skip_upload:
+                    drive_url = upload_file_to_drive(creds, final_temp_path, final_filename, DRIVE_EXPEDIENTE_FOLDER_ID, skip_if_exists=incremental)
+                
+                if drive_url:
+                    df_expediente.at[idx, 'URL documento descarga'] = drive_url
+                    expediente_uploaded_count += 1
+                    print(f'    ✓ Subido a Drive: {final_filename}')
+                    
+                    # Clean up temp file
+                    try:
+                        os.remove(final_temp_path)
+                    except:
+                        pass
+                    break
+                else:
+                    # Upload failed, retry after backoff
+                    backoff = min(60, 3 * (2 ** (attempt - 1)))
+                    print(f"    - Error subiendo a Drive, reintentando en {backoff}s...")
+                    try:
+                        time.sleep(backoff)
+                    except KeyboardInterrupt:
+                        print('    - Interrumpido por usuario durante reintentos. Saltando archivo.')
+                        # Clean up temp file before skipping
+                        try:
+                            if final_temp_path and os.path.exists(final_temp_path):
+                                os.remove(final_temp_path)
+                        except:
+                            pass
+                        break
+        
+        # Clean up temp directory
+        try:
+            os.rmdir(temp_dir)
+        except:
+            pass
+        
+        log(f'\n✓ Documentos de expediente subidos exitosamente: {expediente_uploaded_count}/{len(df_expediente)}')
+    
+    # Save Excel file locally FIRST (always)
+    print(f'\nGuardando archivo Excel local: {out_xlsx}')
+    try:
+        with pd.ExcelWriter(out_xlsx, engine='openpyxl') as writer:
+            df_proyectos.to_excel(writer, sheet_name='Proyectos', index=False)
+            df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
+            df_expediente.to_excel(writer, sheet_name='Archivos Expediente', index=False)
+        print(f'✓ Excel guardado: {out_xlsx}')
+        excel_saved = True
+    except PermissionError:
+        alt_filename = f'seia_observaciones_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+        print(f'\n⚠ No se puede sobrescribir {out_xlsx} (archivo está abierto)')
+        print(f'Guardando como: {alt_filename}')
+        with pd.ExcelWriter(alt_filename, engine='openpyxl') as writer:
+            df_proyectos.to_excel(writer, sheet_name='Proyectos', index=False)
+            df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
+            df_expediente.to_excel(writer, sheet_name='Archivos Expediente', index=False)
+        print(f'✓ Excel guardado: {alt_filename}')
+        out_xlsx = alt_filename  # Update filename for later use
+        excel_saved = True
+    except Exception as e:
+        print(f'✗ Error guardando Excel: {e}')
+        excel_saved = False
+    
+    # Now try to update Google Sheets (optional, doesn't block if fails)
+    print('\nActualizando Google Sheets...')
     try:
         gc = authenticate_google_sheets()
         spreadsheet = gc.open_by_key(SPREADSHEET_ID)
-        print(f'Successfully opened spreadsheet: {spreadsheet.title}')
+        print(f'  ✓ Spreadsheet abierto: {spreadsheet.title}')
         
         # Update Proyectos sheet
-        print('\nUpdating "Proyectos" sheet...')
+        print('  - Actualizando hoja "Proyectos"...')
         try:
             worksheet_proyectos = spreadsheet.worksheet('Proyectos')
         except gspread.exceptions.WorksheetNotFound:
-            print('  - Sheet "Proyectos" not found, creating it...')
+            print('    (Creando hoja "Proyectos"...)')
             worksheet_proyectos = spreadsheet.add_worksheet(title='Proyectos', rows=1000, cols=30)
         
-        # Clear existing content
         worksheet_proyectos.clear()
-        
-        # Convert DataFrame to list of lists (including headers)
         proyectos_data = [df_proyectos.columns.tolist()] + df_proyectos.fillna('').astype(str).values.tolist()
-        
-        # Update the sheet (batch update is more efficient)
-        worksheet_proyectos.update('A1', proyectos_data, value_input_option='USER_ENTERED')
-        print(f'  - Updated {len(df_proyectos)} rows in "Proyectos" sheet')
+        worksheet_proyectos.update(values=proyectos_data, range_name='A1')
+        print(f'    ✓ {len(df_proyectos)} filas actualizadas')
         
         # Update Observaciones sheet
-        print('\nUpdating "Observaciones" sheet...')
+        print('  - Actualizando hoja "Observaciones"...')
         try:
             worksheet_observaciones = spreadsheet.worksheet('Observaciones')
         except gspread.exceptions.WorksheetNotFound:
-            print('  - Sheet "Observaciones" not found, creating it...')
+            print('    (Creando hoja "Observaciones"...)')
             worksheet_observaciones = spreadsheet.add_worksheet(title='Observaciones', rows=1000, cols=15)
         
-        # Clear existing content
         worksheet_observaciones.clear()
-        
-        # Convert DataFrame to list of lists (including headers)
         observaciones_data = [df_observaciones.columns.tolist()] + df_observaciones.fillna('').astype(str).values.tolist()
+        worksheet_observaciones.update(values=observaciones_data, range_name='A1')
+        print(f'    ✓ {len(df_observaciones)} filas actualizadas')
         
-        # Update the sheet
-        worksheet_observaciones.update('A1', observaciones_data, value_input_option='USER_ENTERED')
-        print(f'  - Updated {len(df_observaciones)} rows in "Observaciones" sheet')
+        # Update Expediente sheet
+        print('  - Actualizando hoja "Archivos Expediente de Evaluación de Impacto Ambiental"...')
+        try:
+            worksheet_expediente = spreadsheet.worksheet('Archivos Expediente de Evaluación de Impacto Ambiental')
+        except gspread.exceptions.WorksheetNotFound:
+            print('    (Creando hoja "Archivos Expediente de Evaluación de Impacto Ambiental"...)')
+            worksheet_expediente = spreadsheet.add_worksheet(title='Archivos Expediente de Evaluación de Impacto Ambiental', rows=1000, cols=15)
         
-        print(f'\n✓ Successfully updated Google Sheet: {spreadsheet.url}')
+        worksheet_expediente.clear()
+        expediente_data = [df_expediente.columns.tolist()] + df_expediente.fillna('').astype(str).values.tolist()
+        worksheet_expediente.update(values=expediente_data, range_name='A1')
+        print(f'    ✓ {len(df_expediente)} filas actualizadas')
         
-    except FileNotFoundError as e:
-        print(f'\n✗ Error: {e}')
-        print('\nComo alternativa, también se guardará un archivo Excel local.')
-        with pd.ExcelWriter(out_xlsx, engine='openpyxl') as writer:
-            df_proyectos.to_excel(writer, sheet_name='Proyectos', index=False)
-            df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
-        print(f'Saved results to {out_xlsx}')
+        print(f'\n✓ Google Sheet actualizado: {spreadsheet.url}')
+        
     except Exception as e:
-        print(f'\n✗ Error updating Google Sheet: {e}')
-        print('\nGuardando archivo Excel local como respaldo...')
-        with pd.ExcelWriter(out_xlsx, engine='openpyxl') as writer:
-            df_proyectos.to_excel(writer, sheet_name='Proyectos', index=False)
-            df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
-        print(f'Saved results to {out_xlsx}')
+        print(f'\n⚠ Error actualizando Google Sheet: {e}')
+        if 'This operation is not supported for this document' in str(e):
+            print('  (El SPREADSHEET_ID no corresponde a una Google Sheet válida)')
+        print('  El archivo Excel local ya fue guardado correctamente.')
+    
+    # Save change log if in incremental mode
+    if incremental and change_log:
+        log_filename = f'cambios_{datetime.now().strftime("%Y%m%d_%H%M%S")}.log'
+        log_path = os.path.join(os.getcwd(), log_filename)
+        
+        # Count changes before adding summary
+        new_projects = sum(1 for line in change_log if '[PROYECTO NUEVO]' in line)
+        updated_projects = sum(1 for line in change_log if '[PROYECTO ACTUALIZADO]' in line)
+        new_observations = sum(1 for line in change_log if '[OBSERVACIÓN NUEVA]' in line)
+        updated_observations = sum(1 for line in change_log if '[OBSERVACIÓN ACTUALIZADA]' in line)
+        new_expediente = sum(1 for line in change_log if '[EXPEDIENTE NUEVO]' in line)
+        updated_expediente = sum(1 for line in change_log if '[EXPEDIENTE ACTUALIZADO]' in line)
+        
+        # Add summary at end
+        change_log.append(f"\n{'='*60}\n")
+        change_log.append(f"RESUMEN DE CAMBIOS\n")
+        change_log.append(f"{'='*60}\n")
+        change_log.append(f"Total proyectos en nueva versión: {len(df_proyectos)}\n")
+        change_log.append(f"Total observaciones en nueva versión: {len(df_observaciones)}\n")
+        change_log.append(f"Total documentos expediente en nueva versión: {len(df_expediente)}\n")
+        change_log.append(f"Proyectos nuevos: {new_projects}\n")
+        change_log.append(f"Proyectos actualizados: {updated_projects}\n")
+        change_log.append(f"Observaciones nuevas: {new_observations}\n")
+        change_log.append(f"Observaciones actualizadas: {updated_observations}\n")
+        change_log.append(f"Documentos expediente nuevos: {new_expediente}\n")
+        change_log.append(f"Documentos expediente actualizados: {updated_expediente}\n")
+        change_log.append(f"Archivo actualizado: {out_xlsx}\n")
+        
+        with open(log_path, 'w', encoding='utf-8') as f:
+            f.writelines(change_log)
+        
+        print(f'\n📝 Log de cambios guardado: {log_filename}')
+        print(f'  - Proyectos nuevos: {new_projects}')
+        print(f'  - Proyectos actualizados: {updated_projects}')
+        print(f'  - Observaciones nuevas: {new_observations}')
+        print(f'  - Observaciones actualizadas: {updated_observations}')
+        print(f'  - Documentos expediente nuevos: {new_expediente}')
+        print(f'  - Documentos expediente actualizados: {updated_expediente}')
+    
+    elif incremental:
+        print('\n✓ No se detectaron cambios en modo incremental')
     
     # Analyze observations and ICE documents with OpenAI
+    if skip_analysis:
+        print('\n⚠ Análisis con OpenAI omitido (modo --mode scrape)')
+        return
+    
     if creds and OPENAI_API_KEY and not df_proyectos.empty:
         print('\n' + '='*60)
         print('ANÁLISIS DE OBSERVACIONES E ICE CON OPENAI')
         print('='*60)
+        
+        # Load existing analysis if in incremental mode
+        existing_analysis = {}
+        analysis_stats = {'reused': 0, 'new': 0, 'failed': 0}
+        if incremental:
+            # Find most recent JSON file
+            json_files = sorted([f for f in os.listdir('.') if f.startswith('analisis_observaciones_') and f.endswith('.json')])
+            if json_files:
+                latest_json = json_files[-1]
+                print(f'\n🔄 MODO INCREMENTAL: Cargando análisis existente de {latest_json}')
+                try:
+                    with open(latest_json, 'r', encoding='utf-8') as f:
+                        prev_analysis = json.load(f)
+                    
+                    # Index by project_id -> observation URL
+                    for proj in prev_analysis.get('projects', []):
+                        proj_id = proj.get('id', '')
+                        for obs in proj.get('observations', []):
+                            obs_url = obs.get('URL_doc', '')
+                            key = f"{proj_id}|{obs_url}"
+                            existing_analysis[key] = obs
+                    
+                    print(f'  ✓ Cargados {len(existing_analysis)} análisis existentes')
+                except Exception as e:
+                    print(f'  ⚠ Error cargando análisis previo: {e}')
+                    existing_analysis = {}
+            else:
+                print('\n⚠ Modo incremental solicitado pero no hay JSON previo')
+                print('  Continuando en modo normal (analizará todos los documentos)')
         
         analysis_results = {
             'projects': []
@@ -1226,6 +1821,16 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             
             for obs_idx, obs in obs_proyecto.iterrows():
                 obs_url_descarga = obs.get('URL documento descarga', '')
+                
+                # Check if analysis already exists in incremental mode
+                if incremental and existing_analysis:
+                    obs_key = f"{expediente_id}|{obs_url_descarga}"
+                    if obs_key in existing_analysis:
+                        print(f'  - Observación {obs_idx}: ✓ Usando análisis existente')
+                        observations_analysis.append(existing_analysis[obs_key])
+                        analysis_stats['reused'] += 1
+                        continue
+                
                 print(f'  - Analizando observación {obs_idx}...')
                 
                 if not obs_url_descarga:
@@ -1282,6 +1887,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     })
                     
                     print(f'    ✓ Análisis completado')
+                    analysis_stats['new'] += 1
                     
                     # Clean up observation file
                     try:
@@ -1297,6 +1903,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'content': 'Error al descargar documento',
                         'answer': 'No se pudo analizar'
                     })
+                    analysis_stats['failed'] += 1
             
             # Clean up ICE file after processing all observations for this project
             if ice_file_path:
@@ -1335,6 +1942,14 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         
         print(f'\n✓ JSON generado: {json_filename}')
         
+        # Show analysis statistics if incremental mode
+        if incremental:
+            print(f'\n📊 Estadísticas de análisis:')
+            print(f'  - Análisis reutilizados: {analysis_stats["reused"]}')
+            print(f'  - Análisis nuevos: {analysis_stats["new"]}')
+            if analysis_stats['failed'] > 0:
+                print(f'  - Fallos: {analysis_stats["failed"]}')
+        
         # Upload JSON to Drive
         print(f'\nSubiendo JSON a Google Drive...')
         try:
@@ -1371,16 +1986,389 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         print('  Crea un archivo .env con: OPENAI_API_KEY=tu_api_key')
 
 
+def analyze_from_excel(excel_path):
+    """
+    Analiza observaciones desde un archivo Excel existente.
+    Útil para re-analizar datos ya extraídos sin volver a hacer scraping.
+    """
+    if not OPENAI_API_KEY:
+        print('Error: No se encontró OPENAI_API_KEY en el archivo .env')
+        return
+    
+    print(f'Cargando datos desde {excel_path}...')
+    
+    # Check if Excel file exists locally
+    if not os.path.exists(excel_path):
+        print(f'⚠ Archivo {excel_path} no encontrado localmente')
+        print('  Intentando descargar desde Google Sheets...')
+        
+        try:
+            gc = authenticate_google_sheets()
+            spreadsheet = gc.open_by_key(SPREADSHEET_ID)
+            
+            # Download Proyectos sheet
+            worksheet_proyectos = spreadsheet.worksheet('Proyectos')
+            proyectos_data = worksheet_proyectos.get_all_values()
+            df_proyectos = pd.DataFrame(proyectos_data[1:], columns=proyectos_data[0])
+            
+            # Download Observaciones sheet
+            worksheet_observaciones = spreadsheet.worksheet('Observaciones')
+            observaciones_data = worksheet_observaciones.get_all_values()
+            df_observaciones = pd.DataFrame(observaciones_data[1:], columns=observaciones_data[0])
+            
+            print(f'  ✓ Descargado desde Google Sheets: {len(df_proyectos)} proyectos, {len(df_observaciones)} observaciones')
+            
+            # Save locally for future use
+            with pd.ExcelWriter(excel_path, engine='openpyxl') as writer:
+                df_proyectos.to_excel(writer, sheet_name='Proyectos', index=False)
+                df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
+            print(f'  ✓ Guardado localmente: {excel_path}')
+            
+        except Exception as e:
+            print(f'✗ Error descargando desde Google Sheets: {e}')
+            print(f'  No se puede continuar sin datos.')
+            return
+    else:
+        # Read Excel file normally
+        try:
+            df_proyectos = pd.read_excel(excel_path, sheet_name='Proyectos')
+            df_observaciones = pd.read_excel(excel_path, sheet_name='Observaciones')
+            print(f'✓ Cargados {len(df_proyectos)} proyectos y {len(df_observaciones)} observaciones')
+        except Exception as e:
+            print(f'✗ Error leyendo Excel: {e}')
+            return
+    
+    # Authenticate with Google for Drive access
+    creds = None
+    try:
+        # Get credentials directly (similar to scrape mode)
+        if os.path.exists('token.pickle'):
+            with open('token.pickle', 'rb') as token:
+                creds = pickle.load(token)
+        
+        if not creds or not creds.valid:
+            if creds and creds.expired and creds.refresh_token:
+                creds.refresh(Request())
+            else:
+                if not os.path.exists('credentials.json'):
+                    print('⚠ No se encontró credentials.json. No se descargarán documentos.')
+                    creds = None
+                else:
+                    flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
+                    creds = flow.run_local_server(port=0)
+                    with open('token.pickle', 'wb') as token:
+                        pickle.dump(creds, token)
+        
+        if creds:
+            print('✓ Autenticado con Google Drive')
+    except Exception as e:
+        print(f'⚠ Error autenticando Google: {e}')
+        print('  Continuando sin acceso a Drive (no se descargarán documentos)')
+        creds = None
+    
+    print('\n' + '='*60)
+    print('ANÁLISIS DE OBSERVACIONES E ICE CON OPENAI')
+    print('='*60)
+    
+    # Load existing analysis (always incremental in analyze mode)
+    existing_analysis = {}
+    analysis_stats = {'reused': 0, 'new': 0, 'failed': 0}
+    json_files = sorted([f for f in os.listdir('.') if f.startswith('analisis_observaciones_') and f.endswith('.json')])
+    if json_files:
+        latest_json = json_files[-1]
+        print(f'\n🔄 Cargando análisis existente de {latest_json}')
+        try:
+            with open(latest_json, 'r', encoding='utf-8') as f:
+                prev_analysis = json.load(f)
+            
+            # Index by project_id -> observation URL
+            for proj in prev_analysis.get('projects', []):
+                proj_id = proj.get('id', '')
+                for obs in proj.get('observations', []):
+                    obs_url = obs.get('URL_doc', '')
+                    key = f"{proj_id}|{obs_url}"
+                    existing_analysis[key] = obs
+            
+            print(f'  ✓ Cargados {len(existing_analysis)} análisis existentes')
+            print(f'  ℹ Solo se analizarán observaciones nuevas o sin análisis previo')
+        except Exception as e:
+            print(f'  ⚠ Error cargando análisis previo: {e}')
+            existing_analysis = {}
+    else:
+        print('\nℹ No se encontró JSON previo, se analizarán todas las observaciones')
+    
+    analysis_results = {
+        'projects': []
+    }
+    
+    # Create temp directory for downloads
+    temp_analysis_dir = 'temp_analysis'
+    os.makedirs(temp_analysis_dir, exist_ok=True)
+    
+    for proj_idx, proyecto in df_proyectos.iterrows():
+        expediente_id = proyecto.get('ID Expediente', '')
+        nombre_proyecto = proyecto.get('Nombre del Proyecto', '')
+        url_proyecto = proyecto.get('URL Proyecto (Participación ciudadana)', '')
+        
+        print(f'\n[{proj_idx+1}/{len(df_proyectos)}] Analizando proyecto: {expediente_id}')
+        
+        # Get observations for this project
+        obs_proyecto = df_observaciones[df_observaciones['ID Expediente'] == expediente_id]
+        
+        if obs_proyecto.empty:
+            print(f'  - Sin observaciones para este proyecto')
+            # Still add project to JSON even without observations
+            analysis_results['projects'].append({
+                'id': str(expediente_id),
+                'nombre': str(nombre_proyecto),
+                'url': str(url_proyecto),
+                'region': str(proyecto.get('Región', '')),
+                'comuna': str(proyecto.get('Comuna', '')),
+                'tipo_proyecto': str(proyecto.get('Tipo de Proyecto', '')),
+                'titular': str(proyecto.get('Titular', '')),
+                'estado': str(proyecto.get('Estado del Proyecto', '')),
+                'tiene_ice': str(proyecto.get('Existe ICE', '')),
+                'url_ice': str(proyecto.get('URL ICE local', '')),
+                'observations': []
+            })
+            continue
+        
+        # Download and save ICE document if exists (keep file for OpenAI)
+        ice_file_path = None
+        ice_url = proyecto.get('URL ICE local', '')
+        if ice_url:
+            print(f'  - Descargando documento ICE...')
+            file_id = extract_file_id_from_drive_url(ice_url)
+            if file_id:
+                # Determine extension from URL
+                if 'ICE.pdf' in str(ice_url):
+                    ice_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_ICE.pdf')
+                else:
+                    ice_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_ICE.html')
+                
+                if download_file_from_drive(creds, file_id, ice_file_path):
+                    file_size = os.path.getsize(ice_file_path)
+                    print(f'    ✓ ICE descargado ({file_size} bytes)')
+                else:
+                    print(f'    ⚠ Error descargando ICE')
+                    ice_file_path = None
+        else:
+            print(f'  - No existe documento ICE')
+        
+        # Analyze each observation
+        observations_analysis = []
+        
+        for obs_idx, obs in obs_proyecto.iterrows():
+            obs_url_descarga = obs.get('URL documento descarga', '')
+            
+            # Check if analysis already exists
+            if existing_analysis:
+                obs_key = f"{expediente_id}|{obs_url_descarga}"
+                if obs_key in existing_analysis:
+                    print(f'  - Observación {obs_idx}: ✓ Usando análisis existente')
+                    observations_analysis.append(existing_analysis[obs_key])
+                    analysis_stats['reused'] += 1
+                    continue
+            
+            print(f'  - Analizando observación {obs_idx}...')
+            
+            if not obs_url_descarga:
+                observations_analysis.append({
+                    'sender': str(obs.get('Remitente', '')),
+                    'addressee': str(obs.get('Destinatario', '')),
+                    'date': str(obs.get('Fecha', '')),
+                    'URL_doc': str(obs.get('URL documento descarga', '')),
+                    'content': 'Documento no descargado',
+                    'answer': 'No se pudo analizar (documento no descargado)'
+                })
+                continue
+            
+            # Download observation document
+            file_id = extract_file_id_from_drive_url(obs_url_descarga)
+            if not file_id:
+                observations_analysis.append({
+                    'sender': str(obs.get('Remitente', '')),
+                    'addressee': str(obs.get('Destinatario', '')),
+                    'date': str(obs.get('Fecha', '')),
+                    'URL_doc': str(obs_url_descarga),
+                    'content': 'Error: No se pudo extraer ID del documento',
+                    'answer': 'No se pudo analizar'
+                })
+                continue
+            
+            # Determine extension from URL
+            if '.pdf' in str(obs_url_descarga).lower():
+                obs_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_obs_{obs_idx}.pdf')
+            else:
+                obs_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_obs_{obs_idx}.html')
+            
+            if download_file_from_drive(creds, file_id, obs_file_path):
+                file_size = os.path.getsize(obs_file_path)
+                print(f'    - Documento descargado ({file_size} bytes)')
+                
+                # Analyze with OpenAI using file paths
+                print(f'    - Analizando con OpenAI...')
+                observation_metadata = {
+                    'sender': obs.get('Remitente', ''),
+                    'addressee': obs.get('Destinatario', ''),
+                    'date': obs.get('Fecha', '')
+                }
+                
+                analysis = analyze_observation_with_openai(obs_file_path, ice_file_path, observation_metadata)
+                
+                observations_analysis.append({
+                    'sender': str(obs.get('Remitente', '')),
+                    'addressee': str(obs.get('Destinatario', '')),
+                    'date': str(obs.get('Fecha', '')),
+                    'URL_doc': str(obs_url_descarga),
+                    'content': analysis['content'],
+                    'answer': analysis['answer']
+                })
+                
+                print(f'    ✓ Análisis completado')
+                analysis_stats['new'] += 1
+                
+                # Clean up observation file
+                try:
+                    os.remove(obs_file_path)
+                except:
+                    pass
+            else:
+                observations_analysis.append({
+                    'sender': str(obs.get('Remitente', '')),
+                    'addressee': str(obs.get('Destinatario', '')),
+                    'date': str(obs.get('Fecha', '')),
+                    'URL_doc': str(obs_url_descarga),
+                    'content': 'Error al descargar documento',
+                    'answer': 'No se pudo analizar'
+                })
+                analysis_stats['failed'] += 1
+        
+        # Clean up ICE file after processing all observations for this project
+        if ice_file_path:
+            try:
+                os.remove(ice_file_path)
+            except:
+                pass
+        
+        # Add project to results
+        analysis_results['projects'].append({
+            'id': str(expediente_id),
+            'nombre': str(nombre_proyecto),
+            'url': str(url_proyecto),
+            'region': str(proyecto.get('Región', '')),
+            'comuna': str(proyecto.get('Comuna', '')),
+            'tipo_proyecto': str(proyecto.get('Tipo de Proyecto', '')),
+            'titular': str(proyecto.get('Titular', '')),
+            'estado': str(proyecto.get('Estado del Proyecto', '')),
+            'tiene_ice': str(proyecto.get('Existe ICE', '')),
+            'url_ice': str(proyecto.get('URL ICE local', '')),
+            'observations': observations_analysis
+        })
+    
+    # Clean up temp directory
+    try:
+        os.rmdir(temp_analysis_dir)
+    except:
+        pass
+    
+    # Save JSON to file
+    json_filename = f'analisis_observaciones_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
+    json_path = os.path.join(os.getcwd(), json_filename)
+    
+    with open(json_path, 'w', encoding='utf-8') as f:
+        json.dump(analysis_results, f, ensure_ascii=False, indent=2)
+    
+    print(f'\n✓ JSON generado: {json_filename}')
+    
+    # Show analysis statistics
+    print(f'\n📊 Estadísticas de análisis:')
+    print(f'  - Análisis reutilizados: {analysis_stats["reused"]}')
+    print(f'  - Análisis nuevos: {analysis_stats["new"]}')
+    if analysis_stats['failed'] > 0:
+        print(f'  - Fallos: {analysis_stats["failed"]}')
+    
+    # Upload JSON to Drive
+    if creds:
+        print(f'\nSubiendo JSON a Google Drive...')
+        try:
+            service = build('drive', 'v3', credentials=creds)
+            
+            file_metadata = {
+                'name': json_filename,
+                'parents': [DRIVE_JSON_FOLDER_ID]
+            }
+            
+            media = MediaFileUpload(json_path, mimetype='application/json', resumable=True)
+            
+            file = service.files().create(
+                body=file_metadata,
+                media_body=media,
+                fields='id, webViewLink'
+            ).execute()
+            
+            json_drive_url = file.get('webViewLink', '')
+            print(f'✓ JSON subido a Drive: {json_drive_url}')
+            
+            # Clean up local JSON
+            try:
+                os.remove(json_path)
+            except:
+                pass
+        
+        except Exception as e:
+            print(f'✗ Error subiendo JSON a Drive: {e}')
+            print(f'  El archivo JSON se guardó localmente: {json_path}')
+
+
 def main():
+    # Initialize logging
+    log_filename = setup_logging()
+    log(f'📝 Log guardado en: {log_filename}\n')
+    
     parser = argparse.ArgumentParser(description='Scrape SEIA projects with filters and extract observations.')
+    parser.add_argument('--mode', choices=['scrape', 'analyze', 'both'], default='both',
+                       help='scrape: solo extraer datos | analyze: solo analizar con IA | both: hacer ambos')
+    parser.add_argument('--input-excel', default=None, help='Excel existente para modo analyze')
+    parser.add_argument('--incremental', action='store_true', 
+                       help='Modo incremental: actualiza datos existentes sin borrar y genera log de cambios')
     parser.add_argument('--headless', action='store_true', help='Run Chrome headless')
     parser.add_argument('--out', default='seia_observaciones.xlsx', help='Output Excel file')
     parser.add_argument('--max-pages', type=int, default=None, help='Max AJAX pages to fetch (for testing)')
     parser.add_argument('--presentacion-min', default=None, help='Fecha de presentación desde (dd/mm/yyyy)')
     parser.add_argument('--presentacion-max', default=None, help='Fecha de presentación hasta (dd/mm/yyyy)')
     args = parser.parse_args()
-    scrape(headless=args.headless, out_xlsx=args.out, max_pages=args.max_pages,
-           presentacion_min=args.presentacion_min, presentacion_max=args.presentacion_max)
+    
+    try:
+        if args.mode == 'scrape':
+            log('\n=== MODO: Solo extracción de datos ===')
+            if args.incremental:
+                log('🔄 MODO INCREMENTAL ACTIVADO')
+            scrape(headless=args.headless, out_xlsx=args.out, max_pages=args.max_pages,
+                   presentacion_min=args.presentacion_min, presentacion_max=args.presentacion_max,
+                   skip_analysis=True, incremental=args.incremental)
+        
+        elif args.mode == 'analyze':
+            log('\n=== MODO: Solo análisis con IA ===')
+            if not args.input_excel:
+                log('Error: Para modo analyze, debes especificar --input-excel con el archivo Excel existente')
+                return
+            if not os.path.exists(args.input_excel):
+                log(f'Error: No se encontró el archivo {args.input_excel}')
+                return
+            analyze_from_excel(args.input_excel)
+        
+        else:  # both
+            log('\n=== MODO: Extracción + Análisis completo ===')
+            if args.incremental:
+                log('🔄 MODO INCREMENTAL ACTIVADO')
+            scrape(headless=args.headless, out_xlsx=args.out, max_pages=args.max_pages,
+                   presentacion_min=args.presentacion_min, presentacion_max=args.presentacion_max,
+                   skip_analysis=False, incremental=args.incremental)
+    
+    finally:
+        # Always close logging before exit
+        close_logging()
 
 
 if __name__ == '__main__':

@@ -627,7 +627,7 @@ def generate_html(data, json_filename):
 
 def main():
     # Configurar ruta del archivo JSON
-    json_path = r'C:\Users\Chen\Desktop\trabajo_verano_2026\analisis_observaciones_20260113_015611.json'
+    json_path = r'C:/Users/chens/OneDrive/Escritorio/seia_scrapper/SEIA-SCRAPPER/analisis_observaciones_20260222_233024.json'
     
     if not os.path.exists(json_path):
         print(f"Error: No se encontró el archivo {json_path}")

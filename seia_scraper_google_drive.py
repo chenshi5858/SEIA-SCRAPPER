@@ -39,10 +39,10 @@ FILTERS = {
 
 # Google Sheets configuration
 SCOPES = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']
-SPREADSHEET_ID = '11Ug3kT5VhpBO0550ahWtM38kyV-bsWD7RQqWXuDF0Rg' # For testing: 1cfueAdYKmZCN-2BotGEwbCjXo5rKnv-S For production: 1zPdGORHPMbn4ScwwhAh_IV-hZIgRR2mCABnKM0rn-yM
+SPREADSHEET_ID = '11Ug3kT5VhpBO0550ahWtM38kyV-bsWD7RQqWXuDF0Rg' # For testing: 11Ug3kT5VhpBO0550ahWtM38kyV-bsWD7RQqWXuDF0Rg For production: 1zPdGORHPMbn4ScwwhAh_IV-hZIgRR2mCABnKM0rn-yM
 DRIVE_FOLDER_ID = '1l9HMuN5Z5VMiR5sACjRq6Fvb-YgpyNaD'  # Folder for observation documents. For testing: 1l9HMuN5Z5VMiR5sACjRq6Fvb-YgpyNaD For production: 1WixWt7FrkGOQSOBDTNKfgQploNfnlpVh
 DRIVE_ICE_FOLDER_ID = '1x0wWbaPJUgrSLtvhQkjpOGrzQOrVKL79'  # Folder for ICE documents. For testing: 1x0wWbaPJUgrSLtvhQkjpOGrzQOrVKL79 For production: 1ntpCk-NF1zCcWf7HBnJB6GP9DhKq6Zd0
-DRIVE_EXPEDIENTE_FOLDER_ID = '1fznuEeRz4YFhoOXgYjBjEwXveb5Li6RF'  # Folder for expediente documents
+DRIVE_EXPEDIENTE_FOLDER_ID = '1fznuEeRz4YFhoOXgYjBjEwXveb5Li6RF'  # Folder for expediente documents. For testing: 1fznuEeRz4YFhoOXgYjBjEwXveb5Li6RF For production: 1dYwy-h0zatlBfX1O82gBdEPf3GNcqIbM
 DRIVE_JSON_FOLDER_ID = '1uz2bCv492Q3G4qzI2C_SBZgTGSjF-DR9'  # Folder for analysis JSON (carpeta Mineria). For testing: 1uz2bCv492Q3G4qzI2C_SBZgTGSjF-DR9 For production: 1dYwy-h0zatlBfX1O82gBdEPf3GNcqIbM
 
 # Load environment variables
@@ -245,6 +245,31 @@ def extract_file_id_from_drive_url(url):
     return None
 
 
+def has_ice_response(answer):
+    """Determine si se encontró una respuesta concreta a la observación en el ICE.
+    Retorna 'Sí' si hay respuesta real, 'No' en caso contrario."""
+    if not answer:
+        return 'No'
+    answer_lower = str(answer).lower()
+    no_patterns = [
+        'No se encontró respuesta específica en el ICE.',
+        'No existe documento ICE para este proyecto',
+        'no existe documento ice',
+        'no se encontró respuesta',
+        'no se encontro respuesta',
+        'error en análisis',
+        'error en analisis',
+        'no se pudo analizar',
+        'documento no descargado',
+        'error al descargar',
+        'error:',
+    ]
+    for pattern in no_patterns:
+        if pattern in answer_lower:
+            return 'No'
+    return 'Sí'
+
+
 def upload_file_to_openai(client, file_path, purpose='assistants'):
     # Upload a file to OpenAI's Files API.
     # Returns the file ID or None if upload fails.
@@ -271,19 +296,24 @@ def delete_file_from_openai(client, file_id):
         return False
 
 
-def analyze_observation_with_openai(observation_file_path, ice_file_path, observation_metadata):
-    # Use OpenAI to extract observation content and find answer in ICE document.
-    # Accepts file paths instead of text content and uploads files to OpenAI API.
+def analyze_observation_with_openai(observation_file_path, ice_file_path, observation_metadata, expediente_files=None, creds=None, temp_dir='temp_analysis'):
+    # Use OpenAI to extract observation content and find answer in ICE document,
+    # then fall back to expediente documents if not found in ICE.
+    # expediente_files: list of {'path': str, 'name': str} tried in order when ICE has no answer.
+    # Returns {'content': str, 'answer': str, 'answer_source': str}
+    #   answer_source: 'ICE' | expediente filename | '' (not found)
     if not OPENAI_API_KEY:
         return {
             'content': 'No se pudo analizar (falta API key de OpenAI)',
-            'answer': 'No se pudo analizar (falta API key de OpenAI)'
+            'answer': 'No se pudo analizar (falta API key de OpenAI)',
+            'answer_source': ''
         }
     
     observation_file_id = None
     ice_file_id = None
     assistant_id = None
     thread_id = None
+    expediente_file_ids = []
     
     try:
         client = OpenAI(api_key=OPENAI_API_KEY)
@@ -352,6 +382,9 @@ Extrae y resume la observación principal del documento adjunto:"""
         messages = client.beta.threads.messages.list(thread_id=thread_id)
         obs_content = messages.data[0].content[0].text.value.strip()
         
+        answer = "No existe documento ICE para este proyecto"
+        answer_source = ''
+        
         # If ICE exists, find the answer
         if ice_file_id:
             answer_prompt = f"""Encuentra la respuesta a la siguiente observación en el documento ICE adjunto.
@@ -387,19 +420,95 @@ Entrega una respuesta concreta, clara y concisa."""
             # Get response
             messages = client.beta.threads.messages.list(thread_id=thread_id)
             answer = messages.data[0].content[0].text.value.strip()
-        else:
-            answer = "No existe documento ICE para este proyecto"
+            
+            if has_ice_response(answer) == 'Sí':
+                answer_source = 'ICE'
+        
+        # If no answer found in ICE (or no ICE), search expediente documents on demand one by one
+        if answer_source == '' and expediente_files:
+            print(f'    - Buscando en documentos de expediente ({len(expediente_files)} archivos, bajo demanda)...')
+            for exp_file in expediente_files:
+                exp_drive_url = exp_file.get('drive_url', '')
+                exp_name = exp_file.get('name', '')
+                if not exp_drive_url:
+                    continue
+                # Download on demand from Drive
+                exp_drive_fid = extract_file_id_from_drive_url(exp_drive_url) if creds else None
+                if not exp_drive_fid:
+                    print(f'      - No se pudo obtener ID de Drive para {exp_name}, saltando...')
+                    continue
+                ext = '.pdf' if '.pdf' in str(exp_drive_url).lower() else '.html'
+                exp_local = os.path.join(temp_dir, f'ondemand_{exp_name}{ext}')
+                print(f'      - Descargando: {exp_name}...')
+                if not download_file_from_drive(creds, exp_drive_fid, exp_local):
+                    print(f'      - Error descargando {exp_name}, saltando...')
+                    continue
+                print(f'      - Subiendo a OpenAI: {exp_name}...')
+                exp_fid = upload_file_to_openai(client, exp_local)
+                # Delete local file immediately — no longer needed
+                try:
+                    os.remove(exp_local)
+                except:
+                    pass
+                if not exp_fid:
+                    print(f'      - No se pudo subir {exp_name}, saltando...')
+                    continue
+                expediente_file_ids.append(exp_fid)
+                exp_prompt = f"""Encuentra la respuesta a la siguiente observación en el documento adjunto.
+
+Observación:
+{obs_content}
+
+Busca si este documento responde a la observación. No necesariamente está indicado explícitamente,
+así que analiza el texto viendo si el documento aborda el tema de la observación.
+Si no encuentras una respuesta, indica "No se encontró respuesta en este documento".
+Entrega una respuesta concreta, clara y concisa."""
+                message = client.beta.threads.messages.create(
+                    thread_id=thread_id,
+                    role="user",
+                    content=exp_prompt,
+                    attachments=[{
+                        "file_id": exp_fid,
+                        "tools": [{"type": "file_search"}]
+                    }]
+                )
+                run = client.beta.threads.runs.create_and_poll(
+                    thread_id=thread_id,
+                    assistant_id=assistant_id
+                )
+                if run.status != 'completed':
+                    print(f'      - Análisis de {exp_name} falló: {run.status}')
+                    continue
+                messages = client.beta.threads.messages.list(thread_id=thread_id)
+                exp_answer = messages.data[0].content[0].text.value.strip()
+                no_answer_phrases = [
+                    'no se encontró respuesta en este documento',
+                    'no se encontro respuesta en este documento',
+                    'no se encontró respuesta específica',
+                    'no se encontro respuesta especifica',
+                    'no encontré respuesta',
+                    'no encontre respuesta',
+                ]
+                if not any(p in exp_answer.lower() for p in no_answer_phrases):
+                    answer = exp_answer
+                    answer_source = exp_name
+                    print(f'      ✓ Respuesta encontrada en: {exp_name}')
+                    break
+                else:
+                    print(f'      - Sin respuesta en {exp_name}')
         
         return {
             'content': obs_content,
-            'answer': answer
+            'answer': answer,
+            'answer_source': answer_source
         }
     
     except Exception as e:
         print(f'  - Error en análisis con OpenAI: {e}')
         return {
             'content': f'Error en análisis: {str(e)}',
-            'answer': f'Error en análisis: {str(e)}'
+            'answer': f'Error en análisis: {str(e)}',
+            'answer_source': ''
         }
     
     finally:
@@ -408,6 +517,8 @@ Entrega una respuesta concreta, clara y concisa."""
             delete_file_from_openai(client, observation_file_id)
         if ice_file_id:
             delete_file_from_openai(client, ice_file_id)
+        for exp_fid in expediente_file_ids:
+            delete_file_from_openai(client, exp_fid)
         if assistant_id:
             try:
                 client.beta.assistants.delete(assistant_id)
@@ -1816,6 +1927,20 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             else:
                 print(f'  - No existe documento ICE')
             
+            # Build list of expediente document refs — downloaded on demand during analysis
+            expediente_files_for_analysis = []
+            if creds and not df_expediente.empty:
+                exp_proyecto = df_expediente[df_expediente['ID Expediente'] == expediente_id]
+                if not exp_proyecto.empty:
+                    log(f'  - {len(exp_proyecto)} documentos de expediente disponibles para análisis bajo demanda')
+                    for exp_i, exp_row in exp_proyecto.iterrows():
+                        exp_dl_url = exp_row.get('URL documento descarga', '')
+                        if not exp_dl_url:
+                            continue
+                        folio = str(exp_row.get('Folio', '') or exp_row.get('N°', '') or exp_i)
+                        exp_doc_name = f'Expediente_{expediente_id}_folio_{folio}'
+                        expediente_files_for_analysis.append({'drive_url': exp_dl_url, 'name': exp_doc_name, 'idx': exp_i})
+            
             # Analyze each observation
             observations_analysis = []
             
@@ -1875,7 +2000,11 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'date': obs.get('Fecha', '')
                     }
                     
-                    analysis = analyze_observation_with_openai(obs_file_path, ice_file_path, observation_metadata)
+                    analysis = analyze_observation_with_openai(
+                        obs_file_path, ice_file_path, observation_metadata,
+                        expediente_files=expediente_files_for_analysis,
+                        creds=creds, temp_dir=temp_analysis_dir
+                    )
                     
                     observations_analysis.append({
                         'sender': str(obs.get('Remitente', '')),
@@ -1883,7 +2012,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
                         'content': analysis['content'],
-                        'answer': analysis['answer']
+                        'answer': analysis['answer'],
+                        'answer_source': analysis.get('answer_source', '')
                     })
                     
                     print(f'    ✓ Análisis completado')
@@ -1901,7 +2031,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
                         'content': 'Error al descargar documento',
-                        'answer': 'No se pudo analizar'
+                        'answer': 'No se pudo analizar',
+                        'answer_source': ''
                     })
                     analysis_stats['failed'] += 1
             
@@ -1932,6 +2063,45 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             os.rmdir(temp_analysis_dir)
         except:
             pass
+        
+        # Update "Respuesta" and "Fuente Respuesta" columns in Observaciones
+        if not df_observaciones.empty:
+            respuesta_map = {}
+            fuente_map = {}
+            for proj in analysis_results['projects']:
+                proj_id = proj.get('id', '')
+                for obs in proj.get('observations', []):
+                    key = f"{proj_id}|{obs.get('URL_doc', '')}"
+                    respuesta_map[key] = has_ice_response(obs.get('answer', ''))
+                    fuente_map[key] = obs.get('answer_source', '')
+            df_observaciones['Respuesta'] = df_observaciones.apply(
+                lambda row: respuesta_map.get(
+                    f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
+                ), axis=1
+            )
+            df_observaciones['Fuente Respuesta'] = df_observaciones.apply(
+                lambda row: fuente_map.get(
+                    f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
+                ), axis=1
+            )
+            # Re-save Excel with Respuesta and Fuente Respuesta columns
+            try:
+                with pd.ExcelWriter(out_xlsx, engine='openpyxl', mode='a', if_sheet_exists='replace') as writer:
+                    df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
+                log(f'  ✓ Columnas "Respuesta" y "Fuente Respuesta" agregadas al Excel ({out_xlsx})')
+            except Exception as e:
+                log(f'  ⚠ Error actualizando Excel con columnas de respuesta: {e}')
+            # Update Google Sheets Observaciones sheet
+            try:
+                gc_resp = authenticate_google_sheets()
+                ss_resp = gc_resp.open_by_key(SPREADSHEET_ID)
+                ws_resp = ss_resp.worksheet('Observaciones')
+                ws_resp.clear()
+                obs_data_resp = [df_observaciones.columns.tolist()] + df_observaciones.fillna('').astype(str).values.tolist()
+                ws_resp.update(values=obs_data_resp, range_name='A1')
+                log(f'  ✓ Google Sheets "Observaciones" actualizado con columnas de respuesta')
+            except Exception as e:
+                log(f'  ⚠ Error actualizando Google Sheets con columnas de respuesta: {e}')
         
         # Save JSON to file
         json_filename = f'analisis_observaciones_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
@@ -1986,7 +2156,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         print('  Crea un archivo .env con: OPENAI_API_KEY=tu_api_key')
 
 
-def analyze_from_excel(excel_path):
+def analyze_from_excel(excel_path, incremental=False):
     """
     Analiza observaciones desde un archivo Excel existente.
     Útil para re-analizar datos ya extraídos sin volver a hacer scraping.
@@ -2016,12 +2186,21 @@ def analyze_from_excel(excel_path):
             observaciones_data = worksheet_observaciones.get_all_values()
             df_observaciones = pd.DataFrame(observaciones_data[1:], columns=observaciones_data[0])
             
-            print(f'  ✓ Descargado desde Google Sheets: {len(df_proyectos)} proyectos, {len(df_observaciones)} observaciones')
+            # Download Archivos Expediente sheet
+            try:
+                worksheet_expediente_af = spreadsheet.worksheet('Archivos Expediente de Evaluación de Impacto Ambiental')
+                expediente_af_data = worksheet_expediente_af.get_all_values()
+                df_expediente = pd.DataFrame(expediente_af_data[1:], columns=expediente_af_data[0])
+            except Exception:
+                df_expediente = pd.DataFrame()
+            
+            print(f'  ✓ Descargado desde Google Sheets: {len(df_proyectos)} proyectos, {len(df_observaciones)} observaciones, {len(df_expediente)} docs expediente')
             
             # Save locally for future use
             with pd.ExcelWriter(excel_path, engine='openpyxl') as writer:
                 df_proyectos.to_excel(writer, sheet_name='Proyectos', index=False)
                 df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
+                df_expediente.to_excel(writer, sheet_name='Archivos Expediente', index=False)
             print(f'  ✓ Guardado localmente: {excel_path}')
             
         except Exception as e:
@@ -2033,7 +2212,11 @@ def analyze_from_excel(excel_path):
         try:
             df_proyectos = pd.read_excel(excel_path, sheet_name='Proyectos')
             df_observaciones = pd.read_excel(excel_path, sheet_name='Observaciones')
-            print(f'✓ Cargados {len(df_proyectos)} proyectos y {len(df_observaciones)} observaciones')
+            try:
+                df_expediente = pd.read_excel(excel_path, sheet_name='Archivos Expediente')
+            except Exception:
+                df_expediente = pd.DataFrame()
+            print(f'✓ Cargados {len(df_proyectos)} proyectos, {len(df_observaciones)} observaciones y {len(df_expediente)} docs de expediente')
         except Exception as e:
             print(f'✗ Error leyendo Excel: {e}')
             return
@@ -2070,32 +2253,35 @@ def analyze_from_excel(excel_path):
     print('ANÁLISIS DE OBSERVACIONES E ICE CON OPENAI')
     print('='*60)
     
-    # Load existing analysis (always incremental in analyze mode)
+    # Load existing analysis only when running in incremental mode
     existing_analysis = {}
     analysis_stats = {'reused': 0, 'new': 0, 'failed': 0}
-    json_files = sorted([f for f in os.listdir('.') if f.startswith('analisis_observaciones_') and f.endswith('.json')])
-    if json_files:
-        latest_json = json_files[-1]
-        print(f'\n🔄 Cargando análisis existente de {latest_json}')
-        try:
-            with open(latest_json, 'r', encoding='utf-8') as f:
-                prev_analysis = json.load(f)
-            
-            # Index by project_id -> observation URL
-            for proj in prev_analysis.get('projects', []):
-                proj_id = proj.get('id', '')
-                for obs in proj.get('observations', []):
-                    obs_url = obs.get('URL_doc', '')
-                    key = f"{proj_id}|{obs_url}"
-                    existing_analysis[key] = obs
-            
-            print(f'  ✓ Cargados {len(existing_analysis)} análisis existentes')
-            print(f'  ℹ Solo se analizarán observaciones nuevas o sin análisis previo')
-        except Exception as e:
-            print(f'  ⚠ Error cargando análisis previo: {e}')
-            existing_analysis = {}
+    if incremental:
+        json_files = sorted([f for f in os.listdir('.') if f.startswith('analisis_observaciones_') and f.endswith('.json')])
+        if json_files:
+            latest_json = json_files[-1]
+            print(f'\n🔄 MODO INCREMENTAL: Cargando análisis existente de {latest_json}')
+            try:
+                with open(latest_json, 'r', encoding='utf-8') as f:
+                    prev_analysis = json.load(f)
+                
+                # Index by project_id -> observation URL
+                for proj in prev_analysis.get('projects', []):
+                    proj_id = proj.get('id', '')
+                    for obs in proj.get('observations', []):
+                        obs_url = obs.get('URL_doc', '')
+                        key = f"{proj_id}|{obs_url}"
+                        existing_analysis[key] = obs
+                
+                print(f'  ✓ Cargados {len(existing_analysis)} análisis existentes')
+                print(f'  ℹ Solo se analizarán observaciones nuevas o sin análisis previo')
+            except Exception as e:
+                print(f'  ⚠ Error cargando análisis previo: {e}')
+                existing_analysis = {}
+        else:
+            print('\n⚠ Modo incremental solicitado pero no hay JSON previo, se analizarán todas las observaciones')
     else:
-        print('\nℹ No se encontró JSON previo, se analizarán todas las observaciones')
+        print('\nℹ Modo normal: se analizarán todas las observaciones (usa --incremental para reutilizar análisis previos)')
     
     analysis_results = {
         'projects': []
@@ -2154,6 +2340,20 @@ def analyze_from_excel(excel_path):
                     ice_file_path = None
         else:
             print(f'  - No existe documento ICE')
+        
+        # Build list of expediente document refs — downloaded on demand during analysis
+        expediente_files_for_analysis = []
+        if creds and not df_expediente.empty:
+            exp_proyecto = df_expediente[df_expediente['ID Expediente'] == expediente_id]
+            if not exp_proyecto.empty:
+                print(f'  - {len(exp_proyecto)} documentos de expediente disponibles para análisis bajo demanda')
+                for exp_i, exp_row in exp_proyecto.iterrows():
+                    exp_dl_url = exp_row.get('URL documento descarga', '')
+                    if not exp_dl_url:
+                        continue
+                    folio = str(exp_row.get('Folio', '') or exp_row.get('N°', '') or exp_i)
+                    exp_doc_name = f'Expediente_{expediente_id}_folio_{folio}'
+                    expediente_files_for_analysis.append({'drive_url': exp_dl_url, 'name': exp_doc_name, 'idx': exp_i})
         
         # Analyze each observation
         observations_analysis = []
@@ -2214,7 +2414,11 @@ def analyze_from_excel(excel_path):
                     'date': obs.get('Fecha', '')
                 }
                 
-                analysis = analyze_observation_with_openai(obs_file_path, ice_file_path, observation_metadata)
+                analysis = analyze_observation_with_openai(
+                    obs_file_path, ice_file_path, observation_metadata,
+                    expediente_files=expediente_files_for_analysis,
+                    creds=creds, temp_dir=temp_analysis_dir
+                )
                 
                 observations_analysis.append({
                     'sender': str(obs.get('Remitente', '')),
@@ -2222,7 +2426,8 @@ def analyze_from_excel(excel_path):
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
                     'content': analysis['content'],
-                    'answer': analysis['answer']
+                    'answer': analysis['answer'],
+                    'answer_source': analysis.get('answer_source', '')
                 })
                 
                 print(f'    ✓ Análisis completado')
@@ -2240,7 +2445,8 @@ def analyze_from_excel(excel_path):
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
                     'content': 'Error al descargar documento',
-                    'answer': 'No se pudo analizar'
+                    'answer': 'No se pudo analizar',
+                    'answer_source': ''
                 })
                 analysis_stats['failed'] += 1
         
@@ -2271,6 +2477,45 @@ def analyze_from_excel(excel_path):
         os.rmdir(temp_analysis_dir)
     except:
         pass
+    
+    # Update "Respuesta" and "Fuente Respuesta" columns in Observaciones
+    if not df_observaciones.empty:
+        respuesta_map = {}
+        fuente_map = {}
+        for proj in analysis_results['projects']:
+            proj_id = proj.get('id', '')
+            for obs in proj.get('observations', []):
+                key = f"{proj_id}|{obs.get('URL_doc', '')}"
+                respuesta_map[key] = has_ice_response(obs.get('answer', ''))
+                fuente_map[key] = obs.get('answer_source', '')
+        df_observaciones['Respuesta'] = df_observaciones.apply(
+            lambda row: respuesta_map.get(
+                f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
+            ), axis=1
+        )
+        df_observaciones['Fuente Respuesta'] = df_observaciones.apply(
+            lambda row: fuente_map.get(
+                f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
+            ), axis=1
+        )
+        # Re-save Excel with Respuesta and Fuente Respuesta columns
+        try:
+            with pd.ExcelWriter(excel_path, engine='openpyxl', mode='a', if_sheet_exists='replace') as writer:
+                df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
+            print(f'  ✓ Columnas "Respuesta" y "Fuente Respuesta" agregadas al Excel ({excel_path})')
+        except Exception as e:
+            print(f'  ⚠ Error actualizando Excel con columnas de respuesta: {e}')
+        # Update Google Sheets Observaciones sheet
+        try:
+            gc_resp = authenticate_google_sheets()
+            ss_resp = gc_resp.open_by_key(SPREADSHEET_ID)
+            ws_resp = ss_resp.worksheet('Observaciones')
+            ws_resp.clear()
+            obs_data_resp = [df_observaciones.columns.tolist()] + df_observaciones.fillna('').astype(str).values.tolist()
+            ws_resp.update(values=obs_data_resp, range_name='A1')
+            print(f'  ✓ Google Sheets "Observaciones" actualizado con columnas de respuesta')
+        except Exception as e:
+            print(f'  ⚠ Error actualizando Google Sheets con columnas de respuesta: {e}')
     
     # Save JSON to file
     json_filename = f'analisis_observaciones_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
@@ -2350,13 +2595,15 @@ def main():
         
         elif args.mode == 'analyze':
             log('\n=== MODO: Solo análisis con IA ===')
+            if args.incremental:
+                log('🔄 MODO INCREMENTAL ACTIVADO')
             if not args.input_excel:
                 log('Error: Para modo analyze, debes especificar --input-excel con el archivo Excel existente')
                 return
             if not os.path.exists(args.input_excel):
                 log(f'Error: No se encontró el archivo {args.input_excel}')
                 return
-            analyze_from_excel(args.input_excel)
+            analyze_from_excel(args.input_excel, incremental=args.incremental)
         
         else:  # both
             log('\n=== MODO: Extracción + Análisis completo ===')

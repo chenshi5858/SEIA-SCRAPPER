@@ -1,9 +1,9 @@
-=== SEIA Scraper Log - 2026-01-29 23:43:40 ===
+=== SEIA Scraper Log - 2026-03-03 00:04:28 ===
 
-📝 Log guardado en: scraper_log_20260129_234340.txt
+📝 Log guardado en: scraper_log_20260303_000428.txt
 
 
-=== MODO: Solo extracción de datos ===
+=== MODO: Extracción + Análisis completo ===
 Processing (1/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129171225
 
   📄 Extrayendo documentos de expediente para 2129171225...
@@ -365,4 +365,13 @@ Descargando y subiendo 38 documentos ICE...
 
 Descargando y subiendo 3898 documentos de expediente...
 
-=== Log finalizado - 2026-01-30 01:18:52 ===
+✓ Documentos de expediente subidos exitosamente: 3898/3898
+  - 181 documentos de expediente disponibles para análisis bajo demanda
+  - 52 documentos de expediente disponibles para análisis bajo demanda
+  - 135 documentos de expediente disponibles para análisis bajo demanda
+  - 143 documentos de expediente disponibles para análisis bajo demanda
+  - 147 documentos de expediente disponibles para análisis bajo demanda
+  ✓ Columnas "Respuesta" y "Fuente Respuesta" agregadas al Excel (seia_observaciones.xlsx)
+  ✓ Google Sheets "Observaciones" actualizado con columnas de respuesta
+
+=== Log finalizado - 2026-03-03 05:54:21 ===

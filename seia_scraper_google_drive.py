@@ -356,7 +356,7 @@ Metadatos:
 - Destinatario: {observation_metadata.get('addressee', 'N/A')}
 - Fecha: {observation_metadata.get('date', 'N/A')}
 
-Extrae y resume la observación principal del documento adjunto:"""
+Extrae y resume la observación principal del documento adjunto (si no puedes extraer el contenido del documento o no es legible, quiero que solamente respondas textualmente "No se pudo extraer el contenido del documento de observación"):"""
         
         # Add message with observation file
         message = client.beta.threads.messages.create(
@@ -394,7 +394,7 @@ Observación:
 
 Busca y extrae la respuesta a esta observación en el documento ICE. No necesariamente está indicado explícitamente, 
 así que necesitas analizar el texto viendo si el documento responde a la observación. 
-Si no encuentras una respuesta, indica "No se encontró respuesta específica en el ICE".
+Si no encuentras una respuesta o si el contenido de la observación que te adjunté es "No se pudo extraer el contenido del documento de observación", indica "No se encontró respuesta específica en el ICE".
 Entrega una respuesta concreta, clara y concisa."""
             
             # Add message with ICE file
@@ -461,7 +461,7 @@ Observación:
 
 Busca si este documento responde a la observación. No necesariamente está indicado explícitamente,
 así que analiza el texto viendo si el documento aborda el tema de la observación.
-Si no encuentras una respuesta, indica "No se encontró respuesta en este documento".
+Si no encuentras una respuesta o si el contenido de la observación que te adjunté es "No se pudo extraer el contenido del documento de observación", indica "No se encontró respuesta en este documento".
 Entrega una respuesta concreta, clara y concisa."""
                 message = client.beta.threads.messages.create(
                     thread_id=thread_id,
@@ -2285,7 +2285,7 @@ def analyze_from_excel(excel_path, incremental=False):
     
     analysis_results = {
         'projects': []
-    }
+    } 
     
     # Create temp directory for downloads
     temp_analysis_dir = 'temp_analysis'

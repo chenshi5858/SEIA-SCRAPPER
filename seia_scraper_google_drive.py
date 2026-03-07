@@ -394,7 +394,7 @@ Observación:
 
 Busca y extrae la respuesta a esta observación en el documento ICE. No necesariamente está indicado explícitamente, 
 así que necesitas analizar el texto viendo si el documento responde a la observación. 
-Si no encuentras una respuesta o si el contenido de la observación que te adjunté es "No se pudo extraer el contenido del documento de observación", indica "No se encontró respuesta específica en el ICE".
+Si no encuentras una respuesta o si el contenido de la observación que te adjunté es "No se pudo extraer el contenido del documento de observación" o algo similar, indica "No se encontró respuesta específica en el ICE".
 Entrega una respuesta concreta, clara y concisa."""
             
             # Add message with ICE file
@@ -438,7 +438,8 @@ Entrega una respuesta concreta, clara y concisa."""
                     print(f'      - No se pudo obtener ID de Drive para {exp_name}, saltando...')
                     continue
                 ext = '.pdf' if '.pdf' in str(exp_drive_url).lower() else '.html'
-                exp_local = os.path.join(temp_dir, f'ondemand_{exp_name}{ext}')
+                safe_exp_name = re.sub(r'[\\/:*?"<>|]', '_', exp_name)
+                exp_local = os.path.join(temp_dir, f'ondemand_{safe_exp_name}{ext}')
                 print(f'      - Descargando: {exp_name}...')
                 if not download_file_from_drive(creds, exp_drive_fid, exp_local):
                     print(f'      - Error descargando {exp_name}, saltando...')
@@ -461,7 +462,7 @@ Observación:
 
 Busca si este documento responde a la observación. No necesariamente está indicado explícitamente,
 así que analiza el texto viendo si el documento aborda el tema de la observación.
-Si no encuentras una respuesta o si el contenido de la observación que te adjunté es "No se pudo extraer el contenido del documento de observación", indica "No se encontró respuesta en este documento".
+Si no encuentras una respuesta o si el contenido de la observación que te adjunté es "No se pudo extraer el contenido del documento de observación" o algo similar, indica "No se encontró respuesta en este documento".
 Entrega una respuesta concreta, clara y concisa."""
                 message = client.beta.threads.messages.create(
                     thread_id=thread_id,
@@ -519,6 +520,164 @@ Entrega una respuesta concreta, clara y concisa."""
             delete_file_from_openai(client, ice_file_id)
         for exp_fid in expediente_file_ids:
             delete_file_from_openai(client, exp_fid)
+        if assistant_id:
+            try:
+                client.beta.assistants.delete(assistant_id)
+            except:
+                pass
+
+
+def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_observations=None, temp_dir='temp_analysis'):
+    """
+    Analiza el documento ICE (Informe Consolidado de Evaluación) en busca de observaciones
+    ciudadanas o de organismos que estén citadas/mencionadas DENTRO del propio documento,
+    junto con las respuestas que la autoridad ambiental o el titular da a esas observaciones.
+
+    pac_observations: lista de dicts ya extraídos de la tabla de Participación Ciudadana
+    (misma estructura que observations_analysis). Se pasan al asistente para que NO los
+    incluya de nuevo en su respuesta (evitar duplicados).
+
+    Retorna una lista de dicts con la misma estructura que observations_analysis.
+    Campos no encontrados quedan como cadena vacía ''.
+    """
+    ice_file_id = None
+    assistant_id = None
+    try:
+        client = OpenAI(api_key=OPENAI_API_KEY)
+
+        # Upload ICE to OpenAI
+        ice_file_id = upload_file_to_openai(client, ice_file_path)
+        if not ice_file_id:
+            return []
+
+        # Build a concise summary of already-known PAC observations to help the assistant
+        # distinguish new observations from those already captured via the PAC table.
+        pac_summary_lines = []
+        for i, pac_obs in enumerate((pac_observations or []), start=1):
+            sender = pac_obs.get('sender', '') or '(sin remitente)'
+            date = pac_obs.get('date', '') or '(sin fecha)'
+            content_snippet = (pac_obs.get('content', '') or '').strip()
+            if content_snippet:
+                pac_summary_lines.append(f'  {i}. Remitente: {sender} | Fecha: {date} | Materia: {content_snippet}...')
+            else:
+                pac_summary_lines.append(f'  {i}. Remitente: {sender} | Fecha: {date}')
+
+        if pac_summary_lines:
+            pac_context = (
+                'IMPORTANTE: Las siguientes observaciones YA fueron extraídas de la tabla de '
+                'Participación Ciudadana y NO deben ser incluidas en tu respuesta. '
+                'Excluye cualquier observación que corresponda a las que aparecen a continuación '
+                '(compara por remitente, fecha y/o materia):\n'
+                + '\n'.join(pac_summary_lines)
+                + '\n\nSólo incluye observaciones que NO estén en esta lista.\n\n'
+            )
+        else:
+            pac_context = ''
+
+        # Create assistant with file_search capability
+        assistant = client.beta.assistants.create(
+            name='ICE Observaciones Embebidas Extractor',
+            instructions=(
+                'Eres un asistente especializado en análisis de documentos de evaluación de impacto '
+                'ambiental chilenos. Tu tarea es identificar observaciones ciudadanas o de organismos '
+                'que están MENCIONADAS O CITADAS dentro de un documento ICE (Informe Consolidado de '
+                'Evaluación), junto con las respuestas que la autoridad ambiental o el titular da a '
+                'esas observaciones. Respondes siempre en JSON válido, sin texto adicional.'
+            ),
+            tools=[{'type': 'file_search'}],
+            model='gpt-4o-mini',
+        )
+        assistant_id = assistant.id
+
+        # Create thread and attach the ICE
+        thread = client.beta.threads.create()
+        client.beta.threads.messages.create(
+            thread_id=thread.id,
+            role='user',
+            content=(
+                pac_context
+                + 'Analiza este documento ICE (Informe Consolidado de Evaluación de Impacto Ambiental) '
+                'en su totalidad. Busca todas las observaciones ciudadanas o de organismos que aparezcan '
+                'MENCIONADAS O CITADAS dentro del documento, junto con las respuestas que la autoridad '
+                'ambiental o el titular da a esas observaciones. '
+                'Estas observaciones pueden encontrarse en secciones como "Análisis de Observaciones '
+                'Ciudadanas", "Participación Ciudadana", "Observaciones al EIA", "Respuestas a '
+                'observaciones", o similares, directamente en el cuerpo del informe.\n\n'
+                'Para CADA observación encontrada (que no esté en la lista de exclusión), '
+                'extrae los siguientes campos:\n'
+                '- sender: quién realizó la observación (nombre de persona u organismo)\n'
+                '- addressee: a quién va dirigida la respuesta (nombre de organismo o autoridad)\n'
+                '- date: fecha de la observación si está disponible en el documento\n'
+                '- content: resumen del contenido/materia de la observación\n'
+                '- answer: resumen de la respuesta dada a esa observación\n\n'
+                'Responde ÚNICAMENTE con un JSON válido con la siguiente estructura exacta, '
+                'SIN ningún texto antes ni después del JSON:\n'
+                '{"observations": [{"sender": "...", "addressee": "...", "date": "...", '
+                '"content": "...", "answer": "..."}]}\n\n'
+                'Si un campo no está disponible en el documento, usa cadena vacía "".\n'
+                'Si no hay observaciones nuevas (distintas a las de la lista de exclusión), '
+                'responde: {"observations": []}'
+            ),
+            attachments=[{'file_id': ice_file_id, 'tools': [{'type': 'file_search'}]}]
+        )
+
+        # Run and poll
+        run = client.beta.threads.runs.create_and_poll(
+            thread_id=thread.id,
+            assistant_id=assistant_id,
+        )
+
+        if run.status != 'completed':
+            print(f'    ⚠ Extracción ICE embebida: run terminó con estado {run.status}')
+            return []
+
+        # Get the assistant response
+        messages = client.beta.threads.messages.list(thread_id=thread.id, order='desc', limit=1)
+        response_text = ''
+        for msg in messages.data:
+            if msg.role == 'assistant':
+                for block in msg.content:
+                    if hasattr(block, 'text'):
+                        response_text = block.text.value
+                        break
+                break
+
+        if not response_text:
+            return []
+
+        # Strip markdown code fences if present
+        cleaned = response_text.strip()
+        if cleaned.startswith('```'):
+            cleaned = re.sub(r'^```[a-zA-Z]*\n?', '', cleaned)
+            cleaned = re.sub(r'\n?```$', '', cleaned)
+        cleaned = cleaned.strip()
+
+        parsed = json.loads(cleaned)
+        raw_observations = parsed.get('observations', [])
+
+        result = []
+        for obs in raw_observations:
+            result.append({
+                'sender': str(obs.get('sender', '')),
+                'addressee': str(obs.get('addressee', '')),
+                'date': str(obs.get('date', '')),
+                'URL_doc': '',
+                'content': str(obs.get('content', '')),
+                'answer': str(obs.get('answer', '')),
+                'answer_source': 'ICE'
+            })
+
+        return result
+
+    except json.JSONDecodeError as e:
+        print(f'    ⚠ Error parseando JSON de observaciones ICE embebidas: {e}')
+        return []
+    except Exception as e:
+        print(f'    ⚠ Error extrayendo observaciones embebidas del ICE: {e}')
+        return []
+    finally:
+        if ice_file_id:
+            delete_file_from_openai(client, ice_file_id)
         if assistant_id:
             try:
                 client.beta.assistants.delete(assistant_id)
@@ -1872,6 +2031,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         analysis_results = {
             'projects': []
         }
+        # Accumulates new rows (ICE-embedded observations) to append to df_observaciones
+        ice_new_rows_for_df = []
+        # Tracks projects that had no PAC observations but gained them via ICE extraction
+        ice_obs_upgraded_projects = set()
         
         # Create temp directory for downloads
         temp_analysis_dir = 'temp_analysis'
@@ -1888,22 +2051,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             obs_proyecto = df_observaciones[df_observaciones['ID Expediente'] == expediente_id]
             
             if obs_proyecto.empty:
-                print(f'  - Sin observaciones para este proyecto')
-                # Still add project to JSON even without observations
-                analysis_results['projects'].append({
-                    'id': str(expediente_id),
-                    'nombre': str(nombre_proyecto),
-                    'url': str(url_proyecto),
-                    'region': str(proyecto.get('Región', '')),
-                    'comuna': str(proyecto.get('Comuna', '')),
-                    'tipo_proyecto': str(proyecto.get('Tipo de Proyecto', '')),
-                    'titular': str(proyecto.get('Titular', '')),
-                    'estado': str(proyecto.get('Estado del Proyecto', '')),
-                    'tiene_ice': str(proyecto.get('Existe ICE', '')),
-                    'url_ice': str(proyecto.get('URL ICE local', '')),
-                    'observations': []
-                })
-                continue
+                print(f'  - Sin observaciones en tabla de Participación Ciudadana para este proyecto')
             
             # Download and save ICE document if exists (keep file for OpenAI)
             ice_file_path = None
@@ -2036,6 +2184,36 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     })
                     analysis_stats['failed'] += 1
             
+            # Extract observations embedded in the ICE document itself
+            if ice_file_path and os.path.exists(ice_file_path) and OPENAI_API_KEY:
+                log(f'  - Buscando observaciones embebidas en el documento ICE...')
+                ice_embedded_obs = extract_ice_observations_with_openai(
+                    ice_file_path, expediente_id,
+                    pac_observations=observations_analysis,
+                    temp_dir=temp_analysis_dir
+                )
+                if ice_embedded_obs:
+                    observations_analysis.extend(ice_embedded_obs)
+                    log(f'    ✓ {len(ice_embedded_obs)} observaciones adicionales encontradas en ICE')
+                    if obs_proyecto.empty:
+                        ice_obs_upgraded_projects.add(str(expediente_id))
+                    for ice_obs in ice_embedded_obs:
+                        new_row = {col: '' for col in df_observaciones.columns}
+                        new_row['ID Expediente'] = str(expediente_id)
+                        new_row['URL Proyecto'] = str(url_proyecto)
+                        new_row['Nombre del Proyecto'] = str(nombre_proyecto)
+                        new_row['Remitente'] = ice_obs.get('sender', '')
+                        new_row['Destinatario'] = ice_obs.get('addressee', '')
+                        new_row['Fecha'] = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
+                        new_row['URL documento original'] = str(proyecto.get('URL ICE original', ''))
+                        new_row['URL documento descarga'] = str(ice_url)
+                        new_row['Respuesta'] = 'Sí'
+                        new_row['Fuente Respuesta'] = 'ICE'
+                        new_row['Fuente Observación'] = 'ICE'
+                        ice_new_rows_for_df.append(new_row)
+                else:
+                    log(f'    - No se encontraron observaciones embebidas en el ICE')
+
             # Clean up ICE file after processing all observations for this project
             if ice_file_path:
                 try:
@@ -2064,7 +2242,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         except:
             pass
         
-        # Update "Respuesta" and "Fuente Respuesta" columns in Observaciones
+        # Update "Respuesta", "Fuente Respuesta" y "Fuente Observación" columns in Observaciones
         if not df_observaciones.empty:
             respuesta_map = {}
             fuente_map = {}
@@ -2074,6 +2252,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     key = f"{proj_id}|{obs.get('URL_doc', '')}"
                     respuesta_map[key] = has_ice_response(obs.get('answer', ''))
                     fuente_map[key] = obs.get('answer_source', '')
+            # All rows already in df_observaciones come from the PAC table
+            df_observaciones['Fuente Observación'] = 'Participación Ciudadana'
             df_observaciones['Respuesta'] = df_observaciones.apply(
                 lambda row: respuesta_map.get(
                     f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
@@ -2084,11 +2264,44 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
                 ), axis=1
             )
-            # Re-save Excel with Respuesta and Fuente Respuesta columns
+            # Append ICE-embedded observation rows (Respuesta/Fuente set directly — not via map)
+            if ice_new_rows_for_df:
+                new_ice_df = pd.DataFrame(ice_new_rows_for_df)
+                # Align columns with df_observaciones (add missing cols as empty)
+                for col in df_observaciones.columns:
+                    if col not in new_ice_df.columns:
+                        new_ice_df[col] = ''
+                new_ice_df = new_ice_df[df_observaciones.columns]
+                df_observaciones = pd.concat([df_observaciones, new_ice_df], ignore_index=True)
+                log(f'  ✓ {len(ice_new_rows_for_df)} observaciones embebidas en ICE agregadas a Observaciones')
+            # Sort by ID Expediente so rows are grouped together
+            df_observaciones = df_observaciones.sort_values(by='ID Expediente', kind='stable').reset_index(drop=True)
+            # Update 'Posee Observaciones' in Proyectos for projects upgraded via ICE
+            if ice_obs_upgraded_projects:
+                mask = df_proyectos['ID Expediente'].astype(str).isin(ice_obs_upgraded_projects)
+                df_proyectos.loc[mask, 'Posee Observaciones'] = 'Sí'
+                log(f'  ✓ "Posee Observaciones" actualizado a "Sí" para {mask.sum()} proyecto(s) con observaciones encontradas en ICE')
+                try:
+                    with pd.ExcelWriter(out_xlsx, engine='openpyxl', mode='a', if_sheet_exists='replace') as writer:
+                        df_proyectos.to_excel(writer, sheet_name='Proyectos', index=False)
+                    log(f'  ✓ Hoja "Proyectos" actualizada en Excel')
+                except Exception as e:
+                    log(f'  ⚠ Error actualizando hoja Proyectos en Excel: {e}')
+                try:
+                    gc_proj = authenticate_google_sheets()
+                    ss_proj = gc_proj.open_by_key(SPREADSHEET_ID)
+                    ws_proj = ss_proj.worksheet('Proyectos')
+                    ws_proj.clear()
+                    proj_data = [df_proyectos.columns.tolist()] + df_proyectos.fillna('').astype(str).values.tolist()
+                    ws_proj.update(values=proj_data, range_name='A1')
+                    log(f'  ✓ Google Sheets "Proyectos" actualizado')
+                except Exception as e:
+                    log(f'  ⚠ Error actualizando Google Sheets Proyectos: {e}')
+            # Re-save Excel with Respuesta, Fuente Respuesta y Fuente Observación columns
             try:
                 with pd.ExcelWriter(out_xlsx, engine='openpyxl', mode='a', if_sheet_exists='replace') as writer:
                     df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
-                log(f'  ✓ Columnas "Respuesta" y "Fuente Respuesta" agregadas al Excel ({out_xlsx})')
+                log(f'  ✓ Columnas "Respuesta", "Fuente Respuesta" y "Fuente Observación" agregadas al Excel ({out_xlsx})')
             except Exception as e:
                 log(f'  ⚠ Error actualizando Excel con columnas de respuesta: {e}')
             # Update Google Sheets Observaciones sheet
@@ -2285,7 +2498,11 @@ def analyze_from_excel(excel_path, incremental=False):
     
     analysis_results = {
         'projects': []
-    } 
+    }
+    # Accumulates new rows (ICE-embedded observations) to append to df_observaciones
+    ice_new_rows_for_df = []
+    # Tracks projects that had no PAC observations but gained them via ICE extraction
+    ice_obs_upgraded_projects = set()
     
     # Create temp directory for downloads
     temp_analysis_dir = 'temp_analysis'
@@ -2302,22 +2519,7 @@ def analyze_from_excel(excel_path, incremental=False):
         obs_proyecto = df_observaciones[df_observaciones['ID Expediente'] == expediente_id]
         
         if obs_proyecto.empty:
-            print(f'  - Sin observaciones para este proyecto')
-            # Still add project to JSON even without observations
-            analysis_results['projects'].append({
-                'id': str(expediente_id),
-                'nombre': str(nombre_proyecto),
-                'url': str(url_proyecto),
-                'region': str(proyecto.get('Región', '')),
-                'comuna': str(proyecto.get('Comuna', '')),
-                'tipo_proyecto': str(proyecto.get('Tipo de Proyecto', '')),
-                'titular': str(proyecto.get('Titular', '')),
-                'estado': str(proyecto.get('Estado del Proyecto', '')),
-                'tiene_ice': str(proyecto.get('Existe ICE', '')),
-                'url_ice': str(proyecto.get('URL ICE local', '')),
-                'observations': []
-            })
-            continue
+            print(f'  - Sin observaciones en tabla de Participación Ciudadana para este proyecto')
         
         # Download and save ICE document if exists (keep file for OpenAI)
         ice_file_path = None
@@ -2450,6 +2652,36 @@ def analyze_from_excel(excel_path, incremental=False):
                 })
                 analysis_stats['failed'] += 1
         
+        # Extract observations embedded in the ICE document itself
+        if ice_file_path and os.path.exists(ice_file_path) and OPENAI_API_KEY:
+            print(f'  - Buscando observaciones embebidas en el documento ICE...')
+            ice_embedded_obs = extract_ice_observations_with_openai(
+                ice_file_path, expediente_id,
+                pac_observations=observations_analysis,
+                temp_dir=temp_analysis_dir
+            )
+            if ice_embedded_obs:
+                observations_analysis.extend(ice_embedded_obs)
+                print(f'    ✓ {len(ice_embedded_obs)} observaciones adicionales encontradas en ICE')
+                if obs_proyecto.empty:
+                    ice_obs_upgraded_projects.add(str(expediente_id))
+                for ice_obs in ice_embedded_obs:
+                    new_row = {col: '' for col in df_observaciones.columns}
+                    new_row['ID Expediente'] = str(expediente_id)
+                    new_row['URL Proyecto'] = str(url_proyecto)
+                    new_row['Nombre del Proyecto'] = str(nombre_proyecto)
+                    new_row['Remitente'] = ice_obs.get('sender', '')
+                    new_row['Destinatario'] = ice_obs.get('addressee', '')
+                    new_row['Fecha'] = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
+                    new_row['URL documento original'] = str(proyecto.get('URL ICE original', ''))
+                    new_row['URL documento descarga'] = str(ice_url)
+                    new_row['Respuesta'] = 'Sí'
+                    new_row['Fuente Respuesta'] = 'ICE'
+                    new_row['Fuente Observación'] = 'ICE'
+                    ice_new_rows_for_df.append(new_row)
+            else:
+                print(f'    - No se encontraron observaciones embebidas en el ICE')
+
         # Clean up ICE file after processing all observations for this project
         if ice_file_path:
             try:
@@ -2478,7 +2710,7 @@ def analyze_from_excel(excel_path, incremental=False):
     except:
         pass
     
-    # Update "Respuesta" and "Fuente Respuesta" columns in Observaciones
+    # Update "Respuesta", "Fuente Respuesta" y "Fuente Observación" columns in Observaciones
     if not df_observaciones.empty:
         respuesta_map = {}
         fuente_map = {}
@@ -2488,6 +2720,8 @@ def analyze_from_excel(excel_path, incremental=False):
                 key = f"{proj_id}|{obs.get('URL_doc', '')}"
                 respuesta_map[key] = has_ice_response(obs.get('answer', ''))
                 fuente_map[key] = obs.get('answer_source', '')
+        # All rows already in df_observaciones come from the PAC table
+        df_observaciones['Fuente Observación'] = 'Participación Ciudadana'
         df_observaciones['Respuesta'] = df_observaciones.apply(
             lambda row: respuesta_map.get(
                 f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
@@ -2498,11 +2732,44 @@ def analyze_from_excel(excel_path, incremental=False):
                 f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
             ), axis=1
         )
-        # Re-save Excel with Respuesta and Fuente Respuesta columns
+        # Append ICE-embedded observation rows (Respuesta/Fuente set directly — not via map)
+        if ice_new_rows_for_df:
+            new_ice_df = pd.DataFrame(ice_new_rows_for_df)
+            # Align columns with df_observaciones (add missing cols as empty)
+            for col in df_observaciones.columns:
+                if col not in new_ice_df.columns:
+                    new_ice_df[col] = ''
+            new_ice_df = new_ice_df[df_observaciones.columns]
+            df_observaciones = pd.concat([df_observaciones, new_ice_df], ignore_index=True)
+            print(f'  ✓ {len(ice_new_rows_for_df)} observaciones embebidas en ICE agregadas a Observaciones')
+        # Sort by ID Expediente so rows are grouped together
+        df_observaciones = df_observaciones.sort_values(by='ID Expediente', kind='stable').reset_index(drop=True)
+        # Update 'Posee Observaciones' in Proyectos for projects upgraded via ICE
+        if ice_obs_upgraded_projects:
+            mask = df_proyectos['ID Expediente'].astype(str).isin(ice_obs_upgraded_projects)
+            df_proyectos.loc[mask, 'Posee Observaciones'] = 'Sí'
+            print(f'  ✓ "Posee Observaciones" actualizado a "Sí" para {mask.sum()} proyecto(s) con observaciones encontradas en ICE')
+            try:
+                with pd.ExcelWriter(excel_path, engine='openpyxl', mode='a', if_sheet_exists='replace') as writer:
+                    df_proyectos.to_excel(writer, sheet_name='Proyectos', index=False)
+                print(f'  ✓ Hoja "Proyectos" actualizada en Excel')
+            except Exception as e:
+                print(f'  ⚠ Error actualizando hoja Proyectos en Excel: {e}')
+            try:
+                gc_proj = authenticate_google_sheets()
+                ss_proj = gc_proj.open_by_key(SPREADSHEET_ID)
+                ws_proj = ss_proj.worksheet('Proyectos')
+                ws_proj.clear()
+                proj_data = [df_proyectos.columns.tolist()] + df_proyectos.fillna('').astype(str).values.tolist()
+                ws_proj.update(values=proj_data, range_name='A1')
+                print(f'  ✓ Google Sheets "Proyectos" actualizado')
+            except Exception as e:
+                print(f'  ⚠ Error actualizando Google Sheets Proyectos: {e}')
+        # Re-save Excel with Respuesta, Fuente Respuesta y Fuente Observación columns
         try:
             with pd.ExcelWriter(excel_path, engine='openpyxl', mode='a', if_sheet_exists='replace') as writer:
                 df_observaciones.to_excel(writer, sheet_name='Observaciones', index=False)
-            print(f'  ✓ Columnas "Respuesta" y "Fuente Respuesta" agregadas al Excel ({excel_path})')
+            print(f'  ✓ Columnas "Respuesta", "Fuente Respuesta" y "Fuente Observación" agregadas al Excel ({excel_path})')
         except Exception as e:
             print(f'  ⚠ Error actualizando Excel con columnas de respuesta: {e}')
         # Update Google Sheets Observaciones sheet

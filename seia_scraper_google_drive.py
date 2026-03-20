@@ -296,17 +296,20 @@ def delete_file_from_openai(client, file_id):
         return False
 
 
-def analyze_observation_with_openai(observation_file_path, ice_file_path, observation_metadata, expediente_files=None, creds=None, temp_dir='temp_analysis'):
-    # Use OpenAI to extract observation content and find answer in ICE document,
-    # then fall back to expediente documents if not found in ICE.
-    # expediente_files: list of {'path': str, 'name': str} tried in order when ICE has no answer.
-    # Returns {'content': str, 'answer': str, 'answer_source': str}
-    #   answer_source: 'ICE' | expediente filename | '' (not found)
+def analyze_observation_with_openai(observation_file_path, ice_file_path, observation_metadata, expediente_files=None, creds=None, temp_dir='temp_analysis', ice_drive_url=''):
+    # Use OpenAI to extract observation content, find answer in ICE document, AND
+    # independently search all expediente documents for an answer.
+    # Both searches are always performed (no fallback — we want both results).
+    # Returns {'content': str,
+    #          'answer_ice': str, 'answer_ice_source': str (Drive URL of ICE or ''),
+    #          'answer_expediente': str, 'answer_expediente_source': str (Drive URL of expediente doc or '')}
     if not OPENAI_API_KEY:
         return {
             'content': 'No se pudo analizar (falta API key de OpenAI)',
-            'answer': 'No se pudo analizar (falta API key de OpenAI)',
-            'answer_source': ''
+            'answer_ice': 'No se pudo analizar (falta API key de OpenAI)',
+            'answer_ice_source': '',
+            'answer_expediente': 'No se pudo analizar (falta API key de OpenAI)',
+            'answer_expediente_source': ''
         }
     
     observation_file_id = None
@@ -347,7 +350,7 @@ Debes extraer el contenido principal de las observaciones y encontrar las respue
         thread = client.beta.threads.create()
         thread_id = thread.id
         
-        # First, extract observation content
+        # Step 1: extract observation content
         observation_prompt = f"""Analiza el documento de observación adjunto y extrae el contenido principal de la observación.
 Resume la observación de manera clara y concisa.
 
@@ -358,81 +361,60 @@ Metadatos:
 
 Extrae y resume la observación principal del documento adjunto (si no puedes extraer el contenido del documento o no es legible, quiero que solamente respondas textualmente "No se pudo extraer el contenido del documento de observación"):"""
         
-        # Add message with observation file
         message = client.beta.threads.messages.create(
             thread_id=thread_id,
             role="user",
             content=observation_prompt,
-            attachments=[{
-                "file_id": observation_file_id,
-                "tools": [{"type": "file_search"}]
-            }]
+            attachments=[{"file_id": observation_file_id, "tools": [{"type": "file_search"}]}]
         )
         
-        # Run assistant
-        run = client.beta.threads.runs.create_and_poll(
-            thread_id=thread_id,
-            assistant_id=assistant_id
-        )
-        
+        run = client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id)
         if run.status != 'completed':
             raise Exception(f"Análisis de observación falló: {run.status}")
         
-        # Get response
         messages = client.beta.threads.messages.list(thread_id=thread_id)
         obs_content = messages.data[0].content[0].text.value.strip()
         
-        answer = "No existe documento ICE para este proyecto"
-        answer_source = ''
+        # ── Step 2: search answer in ICE ─────────────────────────────────────────
+        answer_ice = "No existe documento ICE para este proyecto"
+        answer_ice_source = ''
         
-        # If ICE exists, find the answer
         if ice_file_id:
-            answer_prompt = f"""Encuentra la respuesta a la siguiente observación en el documento ICE adjunto.
+            ice_answer_prompt = f"""Encuentra la respuesta a la siguiente observación en el documento ICE adjunto.
 
 Observación:
 {obs_content}
 
-Busca y extrae la respuesta a esta observación en el documento ICE. No necesariamente está indicado explícitamente, 
-así que necesitas analizar el texto viendo si el documento responde a la observación. 
-Si no encuentras una respuesta o si el contenido de la observación que te adjunté es "No se pudo extraer el contenido del documento de observación" o algo similar, indica "No se encontró respuesta específica en el ICE".
+Busca y extrae la respuesta a esta observación en el documento ICE. No necesariamente está indicado explícitamente,
+así que necesitas analizar el texto viendo si el documento responde a la observación.
+Si no encuentras una respuesta o si el contenido de la observación es "No se pudo extraer el contenido del documento de observación" (importante), indica "No se encontró respuesta específica en el ICE".
 Entrega una respuesta concreta, clara y concisa."""
             
-            # Add message with ICE file
             message = client.beta.threads.messages.create(
                 thread_id=thread_id,
                 role="user",
-                content=answer_prompt,
-                attachments=[{
-                    "file_id": ice_file_id,
-                    "tools": [{"type": "file_search"}]
-                }]
+                content=ice_answer_prompt,
+                attachments=[{"file_id": ice_file_id, "tools": [{"type": "file_search"}]}]
             )
-            
-            # Run assistant again
-            run = client.beta.threads.runs.create_and_poll(
-                thread_id=thread_id,
-                assistant_id=assistant_id
-            )
-            
+            run = client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id)
             if run.status != 'completed':
                 raise Exception(f"Análisis de ICE falló: {run.status}")
-            
-            # Get response
             messages = client.beta.threads.messages.list(thread_id=thread_id)
-            answer = messages.data[0].content[0].text.value.strip()
-            
-            if has_ice_response(answer) == 'Sí':
-                answer_source = 'ICE'
+            answer_ice = messages.data[0].content[0].text.value.strip()
+            if has_ice_response(answer_ice) == 'Sí':
+                answer_ice_source = ice_drive_url or ice_file_path
         
-        # If no answer found in ICE (or no ICE), search expediente documents on demand one by one
-        if answer_source == '' and expediente_files:
-            print(f'    - Buscando en documentos de expediente ({len(expediente_files)} archivos, bajo demanda)...')
+        # ── Step 3: independently search answer in every expediente document ─────
+        answer_expediente = 'No se encontró respuesta en documentos de expediente'
+        answer_expediente_source = ''
+        
+        if expediente_files:
+            print(f'    - Buscando en documentos de expediente ({len(expediente_files)} archivos)...')
             for exp_file in expediente_files:
                 exp_drive_url = exp_file.get('drive_url', '')
                 exp_name = exp_file.get('name', '')
                 if not exp_drive_url:
                     continue
-                # Download on demand from Drive
                 exp_drive_fid = extract_file_id_from_drive_url(exp_drive_url) if creds else None
                 if not exp_drive_fid:
                     print(f'      - No se pudo obtener ID de Drive para {exp_name}, saltando...')
@@ -446,7 +428,6 @@ Entrega una respuesta concreta, clara y concisa."""
                     continue
                 print(f'      - Subiendo a OpenAI: {exp_name}...')
                 exp_fid = upload_file_to_openai(client, exp_local)
-                # Delete local file immediately — no longer needed
                 try:
                     os.remove(exp_local)
                 except:
@@ -462,21 +443,15 @@ Observación:
 
 Busca si este documento responde a la observación. No necesariamente está indicado explícitamente,
 así que analiza el texto viendo si el documento aborda el tema de la observación.
-Si no encuentras una respuesta o si el contenido de la observación que te adjunté es "No se pudo extraer el contenido del documento de observación" o algo similar, indica "No se encontró respuesta en este documento".
+Si no encuentras una respuesta o si el contenido de la observación es "No se pudo extraer el contenido del documento de observación" (importante), indica "No se encontró respuesta en este documento".
 Entrega una respuesta concreta, clara y concisa."""
                 message = client.beta.threads.messages.create(
                     thread_id=thread_id,
                     role="user",
                     content=exp_prompt,
-                    attachments=[{
-                        "file_id": exp_fid,
-                        "tools": [{"type": "file_search"}]
-                    }]
+                    attachments=[{"file_id": exp_fid, "tools": [{"type": "file_search"}]}]
                 )
-                run = client.beta.threads.runs.create_and_poll(
-                    thread_id=thread_id,
-                    assistant_id=assistant_id
-                )
+                run = client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id)
                 if run.status != 'completed':
                     print(f'      - Análisis de {exp_name} falló: {run.status}')
                     continue
@@ -491,25 +466,29 @@ Entrega una respuesta concreta, clara y concisa."""
                     'no encontre respuesta',
                 ]
                 if not any(p in exp_answer.lower() for p in no_answer_phrases):
-                    answer = exp_answer
-                    answer_source = exp_name
+                    answer_expediente = exp_answer
+                    answer_expediente_source = exp_drive_url
                     print(f'      ✓ Respuesta encontrada en: {exp_name}')
-                    break
+                    break  # use first doc that answers; remove break to keep searching for best
                 else:
                     print(f'      - Sin respuesta en {exp_name}')
         
         return {
             'content': obs_content,
-            'answer': answer,
-            'answer_source': answer_source
+            'answer_ice': answer_ice,
+            'answer_ice_source': answer_ice_source,
+            'answer_expediente': answer_expediente,
+            'answer_expediente_source': answer_expediente_source
         }
     
     except Exception as e:
         print(f'  - Error en análisis con OpenAI: {e}')
         return {
             'content': f'Error en análisis: {str(e)}',
-            'answer': f'Error en análisis: {str(e)}',
-            'answer_source': ''
+            'answer_ice': f'Error en análisis: {str(e)}',
+            'answer_ice_source': '',
+            'answer_expediente': f'Error en análisis: {str(e)}',
+            'answer_expediente_source': ''
         }
     
     finally:
@@ -525,6 +504,7 @@ Entrega una respuesta concreta, clara y concisa."""
                 client.beta.assistants.delete(assistant_id)
             except:
                 pass
+
 
 
 def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_observations=None, temp_dir='temp_analysis'):
@@ -663,8 +643,10 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
                 'date': str(obs.get('date', '')),
                 'URL_doc': '',
                 'content': str(obs.get('content', '')),
-                'answer': str(obs.get('answer', '')),
-                'answer_source': 'ICE'
+                'answer_ice': str(obs.get('answer', '')),
+                'answer_ice_source': 'ICE',
+                'answer_expediente': '',
+                'answer_expediente_source': ''
             })
 
         return result
@@ -2113,7 +2095,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs.get('URL documento descarga', '')),
                         'content': 'Documento no descargado',
-                        'answer': 'No se pudo analizar (documento no descargado)'
+                        'answer_ice': 'No se pudo analizar (documento no descargado)',
+                        'answer_ice_source': '',
+                        'answer_expediente': 'No se pudo analizar (documento no descargado)',
+                        'answer_expediente_source': ''
                     })
                     continue
                 
@@ -2126,7 +2111,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
                         'content': 'Error: No se pudo extraer ID del documento',
-                        'answer': 'No se pudo analizar'
+                        'answer_ice': 'No se pudo analizar',
+                        'answer_ice_source': '',
+                        'answer_expediente': 'No se pudo analizar',
+                        'answer_expediente_source': ''
                     })
                     continue
                 
@@ -2160,8 +2148,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
                         'content': analysis['content'],
-                        'answer': analysis['answer'],
-                        'answer_source': analysis.get('answer_source', '')
+                        'answer_ice': analysis['answer_ice'],
+                        'answer_ice_source': analysis.get('answer_ice_source', ''),
+                        'answer_expediente': analysis['answer_expediente'],
+                        'answer_expediente_source': analysis.get('answer_expediente_source', '')
                     })
                     
                     print(f'    ✓ Análisis completado')
@@ -2179,8 +2169,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
                         'content': 'Error al descargar documento',
-                        'answer': 'No se pudo analizar',
-                        'answer_source': ''
+                        'answer_ice': 'No se pudo analizar',
+                        'answer_ice_source': '',
+                        'answer_expediente': 'No se pudo analizar',
+                        'answer_expediente_source': ''
                     })
                     analysis_stats['failed'] += 1
             
@@ -2207,8 +2199,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         new_row['Fecha'] = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
                         new_row['URL documento original'] = str(proyecto.get('URL ICE original', ''))
                         new_row['URL documento descarga'] = str(ice_url)
-                        new_row['Respuesta'] = 'Sí'
-                        new_row['Fuente Respuesta'] = 'ICE'
+                        new_row['Respuesta ICE'] = 'Sí'
+                        new_row['Fuente Respuesta ICE'] = str(ice_url)
+                        new_row['Respuesta Expediente'] = 'Sí' if ice_obs.get('answer_expediente_source', '') else 'No'
+                        new_row['Fuente Respuesta Expediente'] = ice_obs.get('answer_expediente_source', '')
                         new_row['Fuente Observación'] = 'ICE'
                         ice_new_rows_for_df.append(new_row)
                 else:
@@ -2242,25 +2236,39 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         except:
             pass
         
-        # Update "Respuesta", "Fuente Respuesta" y "Fuente Observación" columns in Observaciones
+        # Update "Respuesta ICE", "Respuesta Expediente", "Fuente Respuesta ICE", "Fuente Respuesta Expediente", "Fuente Observación"
         if not df_observaciones.empty:
-            respuesta_map = {}
-            fuente_map = {}
+            respuesta_ice_map = {}
+            fuente_ice_map = {}
+            respuesta_exp_map = {}
+            fuente_exp_map = {}
             for proj in analysis_results['projects']:
                 proj_id = proj.get('id', '')
                 for obs in proj.get('observations', []):
                     key = f"{proj_id}|{obs.get('URL_doc', '')}"
-                    respuesta_map[key] = has_ice_response(obs.get('answer', ''))
-                    fuente_map[key] = obs.get('answer_source', '')
+                    respuesta_ice_map[key] = has_ice_response(obs.get('answer_ice', ''))
+                    fuente_ice_map[key] = obs.get('answer_ice_source', '')
+                    respuesta_exp_map[key] = 'Sí' if obs.get('answer_expediente_source', '') else 'No'
+                    fuente_exp_map[key] = obs.get('answer_expediente_source', '')
             # All rows already in df_observaciones come from the PAC table
             df_observaciones['Fuente Observación'] = 'Participación Ciudadana'
-            df_observaciones['Respuesta'] = df_observaciones.apply(
-                lambda row: respuesta_map.get(
+            df_observaciones['Respuesta ICE'] = df_observaciones.apply(
+                lambda row: respuesta_ice_map.get(
                     f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
                 ), axis=1
             )
-            df_observaciones['Fuente Respuesta'] = df_observaciones.apply(
-                lambda row: fuente_map.get(
+            df_observaciones['Fuente Respuesta ICE'] = df_observaciones.apply(
+                lambda row: fuente_ice_map.get(
+                    f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
+                ), axis=1
+            )
+            df_observaciones['Respuesta Expediente'] = df_observaciones.apply(
+                lambda row: respuesta_exp_map.get(
+                    f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
+                ), axis=1
+            )
+            df_observaciones['Fuente Respuesta Expediente'] = df_observaciones.apply(
+                lambda row: fuente_exp_map.get(
                     f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
                 ), axis=1
             )
@@ -2581,7 +2589,10 @@ def analyze_from_excel(excel_path, incremental=False):
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs.get('URL documento descarga', '')),
                     'content': 'Documento no descargado',
-                    'answer': 'No se pudo analizar (documento no descargado)'
+                    'answer_ice': 'No se pudo analizar (documento no descargado)',
+                    'answer_ice_source': '',
+                    'answer_expediente': 'No se pudo analizar (documento no descargado)',
+                    'answer_expediente_source': ''
                 })
                 continue
             
@@ -2594,7 +2605,10 @@ def analyze_from_excel(excel_path, incremental=False):
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
                     'content': 'Error: No se pudo extraer ID del documento',
-                    'answer': 'No se pudo analizar'
+                    'answer_ice': 'No se pudo analizar',
+                    'answer_ice_source': '',
+                    'answer_expediente': 'No se pudo analizar',
+                    'answer_expediente_source': ''
                 })
                 continue
             
@@ -2619,7 +2633,8 @@ def analyze_from_excel(excel_path, incremental=False):
                 analysis = analyze_observation_with_openai(
                     obs_file_path, ice_file_path, observation_metadata,
                     expediente_files=expediente_files_for_analysis,
-                    creds=creds, temp_dir=temp_analysis_dir
+                    creds=creds, temp_dir=temp_analysis_dir,
+                    ice_drive_url=str(ice_url)
                 )
                 
                 observations_analysis.append({
@@ -2628,8 +2643,10 @@ def analyze_from_excel(excel_path, incremental=False):
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
                     'content': analysis['content'],
-                    'answer': analysis['answer'],
-                    'answer_source': analysis.get('answer_source', '')
+                    'answer_ice': analysis['answer_ice'],
+                    'answer_ice_source': analysis.get('answer_ice_source', ''),
+                    'answer_expediente': analysis['answer_expediente'],
+                    'answer_expediente_source': analysis.get('answer_expediente_source', '')
                 })
                 
                 print(f'    ✓ Análisis completado')
@@ -2647,8 +2664,10 @@ def analyze_from_excel(excel_path, incremental=False):
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
                     'content': 'Error al descargar documento',
-                    'answer': 'No se pudo analizar',
-                    'answer_source': ''
+                    'answer_ice': 'No se pudo analizar',
+                    'answer_ice_source': '',
+                    'answer_expediente': 'No se pudo analizar',
+                    'answer_expediente_source': ''
                 })
                 analysis_stats['failed'] += 1
         
@@ -2675,8 +2694,10 @@ def analyze_from_excel(excel_path, incremental=False):
                     new_row['Fecha'] = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
                     new_row['URL documento original'] = str(proyecto.get('URL ICE original', ''))
                     new_row['URL documento descarga'] = str(ice_url)
-                    new_row['Respuesta'] = 'Sí'
-                    new_row['Fuente Respuesta'] = 'ICE'
+                    new_row['Respuesta ICE'] = 'Sí'
+                    new_row['Fuente Respuesta ICE'] = str(ice_url)
+                    new_row['Respuesta Expediente'] = 'Sí' if ice_obs.get('answer_expediente_source', '') else 'No'
+                    new_row['Fuente Respuesta Expediente'] = ice_obs.get('answer_expediente_source', '')
                     new_row['Fuente Observación'] = 'ICE'
                     ice_new_rows_for_df.append(new_row)
             else:
@@ -2710,25 +2731,39 @@ def analyze_from_excel(excel_path, incremental=False):
     except:
         pass
     
-    # Update "Respuesta", "Fuente Respuesta" y "Fuente Observación" columns in Observaciones
+    # Update "Respuesta ICE", "Respuesta Expediente", "Fuente Respuesta ICE", "Fuente Respuesta Expediente", "Fuente Observación"
     if not df_observaciones.empty:
-        respuesta_map = {}
-        fuente_map = {}
+        respuesta_ice_map = {}
+        fuente_ice_map = {}
+        respuesta_exp_map = {}
+        fuente_exp_map = {}
         for proj in analysis_results['projects']:
             proj_id = proj.get('id', '')
             for obs in proj.get('observations', []):
                 key = f"{proj_id}|{obs.get('URL_doc', '')}"
-                respuesta_map[key] = has_ice_response(obs.get('answer', ''))
-                fuente_map[key] = obs.get('answer_source', '')
+                respuesta_ice_map[key] = has_ice_response(obs.get('answer_ice', ''))
+                fuente_ice_map[key] = obs.get('answer_ice_source', '')
+                respuesta_exp_map[key] = 'Sí' if obs.get('answer_expediente_source', '') else 'No'
+                fuente_exp_map[key] = obs.get('answer_expediente_source', '')
         # All rows already in df_observaciones come from the PAC table
         df_observaciones['Fuente Observación'] = 'Participación Ciudadana'
-        df_observaciones['Respuesta'] = df_observaciones.apply(
-            lambda row: respuesta_map.get(
+        df_observaciones['Respuesta ICE'] = df_observaciones.apply(
+            lambda row: respuesta_ice_map.get(
                 f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
             ), axis=1
         )
-        df_observaciones['Fuente Respuesta'] = df_observaciones.apply(
-            lambda row: fuente_map.get(
+        df_observaciones['Fuente Respuesta ICE'] = df_observaciones.apply(
+            lambda row: fuente_ice_map.get(
+                f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
+            ), axis=1
+        )
+        df_observaciones['Respuesta Expediente'] = df_observaciones.apply(
+            lambda row: respuesta_exp_map.get(
+                f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
+            ), axis=1
+        )
+        df_observaciones['Fuente Respuesta Expediente'] = df_observaciones.apply(
+            lambda row: fuente_exp_map.get(
                 f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
             ), axis=1
         )

@@ -306,6 +306,33 @@ def generate_html(data, json_filename):
             line-height: 1.8;
         }}
         
+        .observation-answer-expediente {{
+            background: #f0fff4;
+            border-left: 4px solid #4caf50;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 10px;
+        }}
+        
+        .observation-answer-expediente h5 {{
+            color: #2e7d32;
+            margin-bottom: 10px;
+            font-size: 1em;
+        }}
+        
+        .observation-answer-expediente h5 a {{
+            color: #2e7d32;
+            font-weight: normal;
+            font-size: 0.9em;
+            margin-left: 8px;
+        }}
+        
+        .observation-answer-expediente p {{
+            color: #555;
+            text-align: justify;
+            line-height: 1.8;
+        }}
+        
         .no-observations {{
             text-align: center;
             padding: 30px;
@@ -481,10 +508,13 @@ def generate_html(data, json_filename):
                 date = obs.get('date', 'N/A')
                 url_doc = obs.get('URL_doc', '#')
                 content = obs.get('content', 'No disponible')
-                answer = obs.get('answer', 'No disponible')
+                answer_ice = obs.get('answer_ice', obs.get('answer', ''))
+                answer_ice_source = obs.get('answer_ice_source', '')
+                answer_expediente = obs.get('answer_expediente', '')
+                answer_expediente_source = obs.get('answer_expediente_source', '')
                 
                 # Detectar errores
-                is_error = 'Error' in content or 'Error' in answer or 'failed' in content.lower() or 'failed' in answer.lower()
+                is_error = 'Error' in content or 'Error' in answer_ice or 'failed' in content.lower() or 'failed' in answer_ice.lower()
                 
                 html += f"""
                     <div class="observation">
@@ -514,14 +544,26 @@ def generate_html(data, json_filename):
                 html += """                        </div>
                         
                         <div class="observation-answer">
-                            <h5>💬 Respuesta del ICE:</h5>
+                            <h5>💬 Respuesta ICE:</h5>
 """
                 
                 if is_error:
-                    html += f'                            <div class="error-message">{answer}</div>\n'
+                    html += f'                            <div class="error-message">{answer_ice if answer_ice else "No se encontró respuesta en el ICE"}</div>\n'
                 else:
-                    html += f'                            <p>{answer}</p>\n'
+                    html += f'                            <p>{answer_ice if answer_ice else "No se encontró respuesta en el ICE"}</p>\n'
                 
+                html += """                        </div>
+"""
+                
+                # Expediente answer block
+                if answer_expediente_source:
+                    exp_link = f' <a href="{answer_expediente_source}" target="_blank">🔗 Ver documento</a>'
+                else:
+                    exp_link = ''
+                html += f'                        <div class="observation-answer-expediente">\n'
+                html += f'                            <h5>📁 Respuesta Documento Expediente{exp_link}:</h5>\n'
+                exp_text = answer_expediente if answer_expediente else 'No se encontró respuesta en documentos de expediente'
+                html += f'                            <p>{exp_text}</p>\n'
                 html += """                        </div>
                     </div>
 """
@@ -627,7 +669,7 @@ def generate_html(data, json_filename):
 
 def main():
     # Configurar ruta del archivo JSON
-    json_path = r'C:/Users/chens/OneDrive/Escritorio/seia_scrapper/SEIA-SCRAPPER/analisis_observaciones_20260306_064842.json'
+    json_path = r'C:/Users/chens/OneDrive/Escritorio/seia_scrapper/SEIA-SCRAPPER/analisis_observaciones_20260308_010558.json'
     
     if not os.path.exists(json_path):
         print(f"Error: No se encontró el archivo {json_path}")

@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -553,6 +554,28 @@ def project_base_metadata(meta: Dict[str, Any], proj_url: str, expediente_id: st
     }
 
 
+def load_existing_csv(path: str) -> pd.DataFrame:
+    if os.path.exists(path):
+        try:
+            return pd.read_csv(path)
+        except Exception:
+            return pd.DataFrame()
+    return pd.DataFrame()
+
+
+def dedupe_dataframe(df: pd.DataFrame, subset: List[str]) -> pd.DataFrame:
+    if df.empty:
+        return df
+    valid_subset = [c for c in subset if c in df.columns]
+    if not valid_subset:
+        return df
+    return df.drop_duplicates(subset=valid_subset, keep="last").reset_index(drop=True)
+
+
+def document_key(source_table: str, document_type: str, expediente_id: str, document_url: str) -> str:
+    return f"{source_table}|{document_type}|{expediente_id}|{document_url}"
+
+
 def vectorize_seia(
     out_dir: str,
     max_pages: Optional[int],
@@ -565,10 +588,58 @@ def vectorize_seia(
     min_native_chars: int,
     batch_size: int,
     only_pdf: bool,
+    incremental: bool,
 ) -> None:
+    if not incremental and os.path.exists(out_dir):
+        shutil.rmtree(out_dir, ignore_errors=True)
+
     os.makedirs(out_dir, exist_ok=True)
     raw_dir = os.path.join(out_dir, "raw_documents")
     os.makedirs(raw_dir, exist_ok=True)
+
+    existing_proyectos_path = os.path.join(out_dir, "tabla_proyectos.csv")
+    existing_observaciones_path = os.path.join(out_dir, "tabla_observaciones.csv")
+    existing_expediente_path = os.path.join(out_dir, "tabla_archivos_expediente.csv")
+    existing_vector_docs_path = os.path.join(out_dir, "documentos_vectorizados.csv")
+    existing_chunks_path = os.path.join(out_dir, "chunks.jsonl")
+    existing_embeddings_path = os.path.join(out_dir, "embeddings.npy")
+
+    existing_df_proyectos = load_existing_csv(existing_proyectos_path) if incremental else pd.DataFrame()
+    existing_df_observaciones = load_existing_csv(existing_observaciones_path) if incremental else pd.DataFrame()
+    existing_df_expediente = load_existing_csv(existing_expediente_path) if incremental else pd.DataFrame()
+    existing_df_vector_docs = load_existing_csv(existing_vector_docs_path) if incremental else pd.DataFrame()
+
+    existing_doc_keys = set()
+    if incremental and not existing_df_vector_docs.empty:
+        required_cols = {"source_table", "document_type", "ID Expediente", "URL Documento"}
+        if required_cols.issubset(set(existing_df_vector_docs.columns)):
+            for _, row in existing_df_vector_docs.iterrows():
+                existing_doc_keys.add(
+                    document_key(
+                        str(row.get("source_table", "")),
+                        str(row.get("document_type", "")),
+                        str(row.get("ID Expediente", "")),
+                        str(row.get("URL Documento", "")),
+                    )
+                )
+
+    existing_chunk_rows: List[Dict[str, Any]] = []
+    if incremental and os.path.exists(existing_chunks_path):
+        try:
+            with open(existing_chunks_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        existing_chunk_rows.append(json.loads(line))
+        except Exception:
+            existing_chunk_rows = []
+
+    existing_embeddings = None
+    if incremental and os.path.exists(existing_embeddings_path):
+        try:
+            existing_embeddings = np.load(existing_embeddings_path)
+        except Exception:
+            existing_embeddings = None
 
     session = requests.Session()
     session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; SEIA-vectorizer/1.0)"})
@@ -721,6 +792,20 @@ def vectorize_seia(
 
     print(f"Documentos candidatos a vectorización: {len(documents_to_vectorize)}")
 
+    if incremental and existing_doc_keys:
+        documents_to_vectorize = [
+            item
+            for item in documents_to_vectorize
+            if document_key(
+                item["source_table"],
+                item["document_type"],
+                item["expediente_id"],
+                item["document_url"],
+            )
+            not in existing_doc_keys
+        ]
+        print(f"Documentos nuevos a vectorizar (incremental): {len(documents_to_vectorize)}")
+
     vectorized_docs_rows: List[Dict[str, Any]] = []
     chunk_rows: List[Dict[str, Any]] = []
 
@@ -795,26 +880,65 @@ def vectorize_seia(
                 }
             )
 
-    df_proyectos = pd.DataFrame(rows_proyectos)
-    df_observaciones = pd.DataFrame(rows_observaciones)
-    df_expediente = pd.DataFrame(rows_expediente)
-    df_vector_docs = pd.DataFrame(vectorized_docs_rows)
+    df_proyectos_new = pd.DataFrame(rows_proyectos)
+    df_observaciones_new = pd.DataFrame(rows_observaciones)
+    df_expediente_new = pd.DataFrame(rows_expediente)
+    df_vector_docs_new = pd.DataFrame(vectorized_docs_rows)
+
+    if incremental:
+        df_proyectos = pd.concat([existing_df_proyectos, df_proyectos_new], ignore_index=True)
+        df_observaciones = pd.concat([existing_df_observaciones, df_observaciones_new], ignore_index=True)
+        df_expediente = pd.concat([existing_df_expediente, df_expediente_new], ignore_index=True)
+        df_vector_docs = pd.concat([existing_df_vector_docs, df_vector_docs_new], ignore_index=True)
+    else:
+        df_proyectos = df_proyectos_new
+        df_observaciones = df_observaciones_new
+        df_expediente = df_expediente_new
+        df_vector_docs = df_vector_docs_new
+
+    df_proyectos = dedupe_dataframe(df_proyectos, ["ID Expediente"])
+    df_observaciones = dedupe_dataframe(df_observaciones, ["ID Expediente", "URL documento original"])
+    df_expediente = dedupe_dataframe(df_expediente, ["ID Expediente", "URL Documento"])
+    df_vector_docs = dedupe_dataframe(df_vector_docs, ["source_table", "document_type", "ID Expediente", "URL Documento"])
 
     df_proyectos.to_csv(os.path.join(out_dir, "tabla_proyectos.csv"), index=False, encoding="utf-8-sig")
     df_observaciones.to_csv(os.path.join(out_dir, "tabla_observaciones.csv"), index=False, encoding="utf-8-sig")
     df_expediente.to_csv(os.path.join(out_dir, "tabla_archivos_expediente.csv"), index=False, encoding="utf-8-sig")
     df_vector_docs.to_csv(os.path.join(out_dir, "documentos_vectorizados.csv"), index=False, encoding="utf-8-sig")
 
-    if not chunk_rows:
+    if not chunk_rows and not existing_chunk_rows:
         print("No se generaron chunks. Revisa filtros, conectividad o extracción OCR.")
         return
 
-    texts = [row["text"] for row in chunk_rows]
-    print(f"Generando embeddings para {len(texts)} chunks...")
-    embeddings = create_embeddings(texts, model_name=model_name, batch_size=batch_size)
+    if chunk_rows:
+        texts = [row["text"] for row in chunk_rows]
+        print(f"Generando embeddings para {len(texts)} chunks nuevos...")
+        new_embeddings = create_embeddings(texts, model_name=model_name, batch_size=batch_size)
+    else:
+        new_embeddings = None
+
+    final_chunk_rows = existing_chunk_rows + chunk_rows if incremental else chunk_rows
+
+    if incremental and existing_embeddings is not None and new_embeddings is not None:
+        embeddings = np.vstack([existing_embeddings, new_embeddings])
+    elif incremental and existing_embeddings is not None and new_embeddings is None:
+        embeddings = existing_embeddings
+    elif incremental and existing_embeddings is None and new_embeddings is not None:
+        embeddings = new_embeddings
+    else:
+        embeddings = new_embeddings
+
+    if embeddings is None:
+        print("No se pudieron generar embeddings.")
+        return
+
+    if len(final_chunk_rows) != int(embeddings.shape[0]):
+        print("Desalineación detectada entre chunks y embeddings; recomputando embeddings completos...")
+        full_texts = [row["text"] for row in final_chunk_rows]
+        embeddings = create_embeddings(full_texts, model_name=model_name, batch_size=batch_size)
 
     with open(os.path.join(out_dir, "chunks.jsonl"), "w", encoding="utf-8") as f:
-        for row in chunk_rows:
+        for row in final_chunk_rows:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     np.save(os.path.join(out_dir, "embeddings.npy"), embeddings)
@@ -823,8 +947,9 @@ def vectorize_seia(
         "created_at": datetime.utcnow().isoformat() + "Z",
         "model": model_name,
         "embedding_dim": int(embeddings.shape[1]),
-        "chunks": int(len(chunk_rows)),
+        "chunks": int(len(final_chunk_rows)),
         "documents_vectorized": int(len(vectorized_docs_rows)),
+        "incremental": bool(incremental),
         "source_tables": {
             SOURCE_TABLE_PROYECTOS: int((df_vector_docs["source_table"] == SOURCE_TABLE_PROYECTOS).sum()) if not df_vector_docs.empty else 0,
             SOURCE_TABLE_OBSERVACIONES: int((df_vector_docs["source_table"] == SOURCE_TABLE_OBSERVACIONES).sum()) if not df_vector_docs.empty else 0,
@@ -844,7 +969,7 @@ def vectorize_seia(
     print(f"- Observaciones (tabla): {len(df_observaciones)}")
     print(f"- Expediente (tabla): {len(df_expediente)}")
     print(f"- Documentos vectorizados: {len(df_vector_docs)}")
-    print(f"- Chunks: {len(chunk_rows)}")
+    print(f"- Chunks: {len(final_chunk_rows)}")
     print(f"- Salida: {out_dir}")
 
 
@@ -870,6 +995,7 @@ def main() -> None:
     )
     parser.add_argument("--batch-size", type=int, default=32, help="Batch size para embeddings")
     parser.add_argument("--only-pdf", action="store_true", help="Procesa solo documentos PDF")
+    parser.add_argument("--incremental", action="store_true", help="Solo procesa documentos nuevos y mantiene artefactos previos")
 
     args = parser.parse_args()
 
@@ -885,6 +1011,7 @@ def main() -> None:
         min_native_chars=args.min_native_chars,
         batch_size=args.batch_size,
         only_pdf=args.only_pdf,
+        incremental=args.incremental,
     )
 
 

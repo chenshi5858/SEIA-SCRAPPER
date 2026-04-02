@@ -402,7 +402,7 @@ Entrega una respuesta concreta, clara y concisa."""
             messages = client.beta.threads.messages.list(thread_id=thread_id)
             answer_ice = messages.data[0].content[0].text.value.strip()
             if has_ice_response(answer_ice) == 'Sí':
-                answer_ice_source = ice_drive_url or ice_file_path
+                answer_ice_source = str(ice_drive_url).strip() if ice_drive_url else ''
         
         # ── Step 3: independently search answer in every expediente document ─────
         answer_expediente = 'No se encontró respuesta en documentos de expediente'
@@ -2139,7 +2139,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     analysis = analyze_observation_with_openai(
                         obs_file_path, ice_file_path, observation_metadata,
                         expediente_files=expediente_files_for_analysis,
-                        creds=creds, temp_dir=temp_analysis_dir
+                        creds=creds, temp_dir=temp_analysis_dir,
+                        ice_drive_url=str(ice_url) if ice_url else ''
                     )
                     
                     observations_analysis.append({

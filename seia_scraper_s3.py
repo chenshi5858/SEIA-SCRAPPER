@@ -1,5 +1,6 @@
 import time
 import argparse
+import builtins
 from urllib.parse import urljoin, urlparse, quote
 import os
 import json
@@ -84,14 +85,52 @@ OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')
 
 # Global log file handle
 LOG_FILE = None
+ORIGINAL_PRINT = builtins.print
+PRINT_PATCHED = False
+
+
+def tee_print(*args, **kwargs):
+    """Print to console and mirror output into the active log file."""
+    global LOG_FILE
+
+    # Keep normal console behavior.
+    ORIGINAL_PRINT(*args, **kwargs)
+
+    # Mirror every print call into the log file when logging is active.
+    if not LOG_FILE:
+        return
+
+    target_file = kwargs.get('file')
+    if target_file is LOG_FILE:
+        return
+
+    sep = kwargs.get('sep', ' ')
+    end = kwargs.get('end', '\n')
+    if sep is None:
+        sep = ' '
+    if end is None:
+        end = '\n'
+
+    text = sep.join(str(arg) for arg in args) + end
+    try:
+        LOG_FILE.write(text)
+        LOG_FILE.flush()
+    except Exception:
+        # Never break script execution because of logging mirroring.
+        pass
 
 
 def setup_logging():
     """Initialize logging to file and console"""
-    global LOG_FILE
+    global LOG_FILE, PRINT_PATCHED
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     log_filename = f'scraper_log_{timestamp}.txt'
     LOG_FILE = open(log_filename, 'w', encoding='utf-8')
+
+    if not PRINT_PATCHED:
+        builtins.print = tee_print
+        PRINT_PATCHED = True
+
     log(f'=== SEIA Scraper Log - {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} ===\n')
     return log_filename
 
@@ -100,7 +139,7 @@ def log(message, print_to_console=True):
     """Write message to both console and log file"""
     global LOG_FILE
     if print_to_console:
-        print(message)
+        ORIGINAL_PRINT(message)
     if LOG_FILE:
         LOG_FILE.write(message + '\n')
         LOG_FILE.flush()  # Ensure immediate write
@@ -108,11 +147,15 @@ def log(message, print_to_console=True):
 
 def close_logging():
     """Close log file"""
-    global LOG_FILE
+    global LOG_FILE, PRINT_PATCHED
     if LOG_FILE:
         log(f'\n=== Log finalizado - {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} ===')
         LOG_FILE.close()
         LOG_FILE = None
+
+    if PRINT_PATCHED:
+        builtins.print = ORIGINAL_PRINT
+        PRINT_PATCHED = False
 
 
 def authenticate_google_sheets():
@@ -225,6 +268,200 @@ def extract_file_id_from_drive_url(url):
 
 def is_s3_file_url(url):
     return bool(extract_file_id_from_drive_url(url))
+
+
+def normalize_observation_url(url):
+    """Build a stable URL representation for incremental analysis matching."""
+    if url is None or pd.isna(url):
+        return ''
+
+    raw = str(url).strip()
+    if not raw:
+        return ''
+
+    s3_key = extract_file_id_from_drive_url(raw)
+    if s3_key:
+        return f"s3://{str(s3_key).lstrip('/')}"
+
+    parsed = urlparse(raw)
+    if parsed.scheme in ('http', 'https') and parsed.netloc:
+        return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{parsed.path}"
+
+    return raw
+
+
+def normalize_project_id(project_id):
+    """Normalize project IDs to avoid mismatches like '123.0' vs '123'."""
+    if project_id is None or pd.isna(project_id):
+        return ''
+
+    raw = str(project_id).strip()
+    if not raw:
+        return ''
+
+    if re.fullmatch(r'\d+\.0+', raw):
+        return raw.split('.', 1)[0]
+
+    return raw
+
+
+def normalize_text_token(value):
+    """Normalize free text used in fallback matching keys."""
+    if value is None or pd.isna(value):
+        return ''
+    return re.sub(r'\s+', ' ', str(value).strip().lower())
+
+
+def build_observation_metadata_signature(project_id, sender='', addressee='', date='', url_doc_original=''):
+    """Build a stable fallback signature when URLs differ across runs."""
+    proj = normalize_project_id(project_id)
+    if not proj:
+        return ''
+
+    sender_n = normalize_text_token(sender)
+    addressee_n = normalize_text_token(addressee)
+    date_n = normalize_text_token(date)
+    original_n = normalize_observation_url(url_doc_original)
+
+    if not (sender_n or addressee_n or date_n):
+        return ''
+
+    return f"{proj}|sig|{sender_n}|{addressee_n}|{date_n}|{original_n}"
+
+
+def build_observation_analysis_keys(project_id, url_doc='', url_doc_original=''):
+    """Return candidate keys used to match observations across incremental runs."""
+    proj = normalize_project_id(project_id)
+    if not proj:
+        return []
+
+    raw_doc = str(url_doc or '').strip()
+    raw_doc_original = str(url_doc_original or '').strip()
+    candidates = [
+        normalize_observation_url(url_doc),
+        normalize_observation_url(url_doc_original),
+        raw_doc,
+        raw_doc_original,
+    ]
+
+    keys = []
+    for candidate in candidates:
+        if not candidate:
+            continue
+        key = f"{proj}|{candidate}"
+        if key not in keys:
+            keys.append(key)
+    return keys
+
+
+def index_existing_analysis_entry(index_map, project_id, observation):
+    """Index one observation under all compatible matching keys."""
+    if not isinstance(observation, dict):
+        return
+
+    keys = build_observation_analysis_keys(
+        project_id,
+        observation.get('URL_doc', ''),
+        observation.get('URL_doc_original', ''),
+    )
+    for key in keys:
+        index_map.setdefault(key, observation)
+
+    meta_key = build_observation_metadata_signature(
+        project_id,
+        observation.get('sender', ''),
+        observation.get('addressee', ''),
+        observation.get('date', ''),
+        observation.get('URL_doc_original', ''),
+    )
+    if meta_key:
+        index_map.setdefault(meta_key, observation)
+
+    # Tolerate date formatting differences across runs.
+    meta_key_no_date = build_observation_metadata_signature(
+        project_id,
+        observation.get('sender', ''),
+        observation.get('addressee', ''),
+        '',
+        observation.get('URL_doc_original', ''),
+    )
+    if meta_key_no_date:
+        index_map.setdefault(meta_key_no_date, observation)
+
+
+def find_existing_analysis_entry(index_map, project_id, url_doc='', url_doc_original=''):
+    """Find a previously analyzed observation by stable/legacy keys."""
+    for key in build_observation_analysis_keys(project_id, url_doc, url_doc_original):
+        cached = index_map.get(key)
+        if cached:
+            return cached
+    return None
+
+
+def find_existing_analysis_entry_with_metadata(
+    index_map,
+    project_id,
+    url_doc='',
+    url_doc_original='',
+    sender='',
+    addressee='',
+    date='',
+):
+    """Find previous analysis by URL keys first, then metadata signature."""
+    cached = find_existing_analysis_entry(index_map, project_id, url_doc, url_doc_original)
+    if cached:
+        return cached
+
+    meta_key = build_observation_metadata_signature(
+        project_id,
+        sender,
+        addressee,
+        date,
+        url_doc_original,
+    )
+    if meta_key and meta_key in index_map:
+        return index_map.get(meta_key)
+
+    meta_key_no_date = build_observation_metadata_signature(
+        project_id,
+        sender,
+        addressee,
+        '',
+        url_doc_original,
+    )
+    if meta_key_no_date and meta_key_no_date in index_map:
+        return index_map.get(meta_key_no_date)
+
+    return None
+
+
+def set_analysis_map_value(value_map, project_id, url_doc='', url_doc_original='', value=''):
+    """Store derived values (Respuesta/Fuente) under all matching keys."""
+    for key in build_observation_analysis_keys(project_id, url_doc, url_doc_original):
+        value_map[key] = value
+
+
+def get_analysis_map_value(value_map, project_id, url_doc='', url_doc_original='', default=''):
+    """Read derived values (Respuesta/Fuente) using stable/legacy keys."""
+    for key in build_observation_analysis_keys(project_id, url_doc, url_doc_original):
+        if key in value_map:
+            return value_map[key]
+    return default
+
+
+def is_ice_embedded_analysis_observation(observation):
+    """Detect observations extracted from ICE body (not PAC table)."""
+    if not isinstance(observation, dict):
+        return False
+
+    source = str(observation.get('answer_ice_source', '')).strip().lower()
+    url_doc = str(observation.get('URL_doc', '')).strip()
+    return source == 'ice' and not url_doc
+
+
+def get_analysis_json_dir():
+    """Directory where analysis JSON files are persisted for incremental mode."""
+    return os.path.dirname(os.path.abspath(__file__))
 
 
 def check_file_exists_in_drive(creds, file_name, folder_id):
@@ -2077,32 +2314,57 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         print('\n' + '='*60)
         print('ANÁLISIS DE OBSERVACIONES E ICE CON OPENAI')
         print('='*60)
+
+        analysis_json_dir = get_analysis_json_dir()
         
         # Load existing analysis if in incremental mode
         existing_analysis = {}
+        existing_ice_embedded_by_project = {}
+        existing_ice_checked_by_project = {}
         analysis_stats = {'reused': 0, 'new': 0, 'failed': 0}
         if incremental:
             # Find most recent JSON file
-            json_files = sorted([f for f in os.listdir('.') if f.startswith('analisis_observaciones_') and f.endswith('.json')])
+            json_files = sorted([
+                f for f in os.listdir(analysis_json_dir)
+                if f.startswith('analisis_observaciones_') and f.endswith('.json')
+            ])
             if json_files:
                 latest_json = json_files[-1]
-                print(f'\n🔄 MODO INCREMENTAL: Cargando análisis existente de {latest_json}')
+                latest_json_path = os.path.join(analysis_json_dir, latest_json)
+                print(f'\n🔄 MODO INCREMENTAL: Cargando análisis existente de {latest_json_path}')
                 try:
-                    with open(latest_json, 'r', encoding='utf-8') as f:
+                    with open(latest_json_path, 'r', encoding='utf-8') as f:
                         prev_analysis = json.load(f)
                     
-                    # Index by project_id -> observation URL
+                    # Index by project_id and stable/legacy observation URL keys.
                     for proj in prev_analysis.get('projects', []):
-                        proj_id = proj.get('id', '')
-                        for obs in proj.get('observations', []):
-                            obs_url = obs.get('URL_doc', '')
-                            key = f"{proj_id}|{obs_url}"
-                            existing_analysis[key] = obs
+                        proj_id = normalize_project_id(proj.get('id', ''))
+                        proj_obs = proj.get('observations', [])
+                        ice_obs_prev = []
+                        for obs in proj_obs:
+                            index_existing_analysis_entry(existing_analysis, proj_id, obs)
+                            if is_ice_embedded_analysis_observation(obs):
+                                ice_obs_prev.append(obs)
+
+                        ice_checked_prev = proj.get('ice_embedded_checked', None)
+                        if ice_checked_prev is None:
+                            tiene_ice_prev = str(proj.get('tiene_ice', '')).strip().lower()
+                            ice_checked_prev = tiene_ice_prev in ('si', 'sí', 'yes', 'true', '1')
+                        else:
+                            ice_checked_prev = str(ice_checked_prev).strip().lower() in ('si', 'sí', 'yes', 'true', '1')
+
+                        if proj_id:
+                            existing_ice_checked_by_project[proj_id] = bool(ice_checked_prev)
+                            if ice_checked_prev:
+                                existing_ice_embedded_by_project[proj_id] = ice_obs_prev
                     
                     print(f'  ✓ Cargados {len(existing_analysis)} análisis existentes')
+                    print(f'  ✓ Reutilizando archivo de análisis previo: {latest_json_path}')
                 except Exception as e:
                     print(f'  ⚠ Error cargando análisis previo: {e}')
                     existing_analysis = {}
+                    existing_ice_embedded_by_project = {}
+                    existing_ice_checked_by_project = {}
             else:
                 print('\n⚠ Modo incremental solicitado pero no hay JSON previo')
                 print('  Continuando en modo normal (analizará todos los documentos)')
@@ -2120,14 +2382,16 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         os.makedirs(temp_analysis_dir, exist_ok=True)
         
         for proj_idx, proyecto in df_proyectos.iterrows():
-            expediente_id = proyecto.get('ID Expediente', '')
+            expediente_id = normalize_project_id(proyecto.get('ID Expediente', ''))
             nombre_proyecto = proyecto.get('Nombre del Proyecto', '')
             url_proyecto = proyecto.get('URL Proyecto (Participación ciudadana)', '')
             
             print(f'\n[{proj_idx+1}/{len(df_proyectos)}] Analizando proyecto: {expediente_id}')
             
             # Get observations for this project
-            obs_proyecto = df_observaciones[df_observaciones['ID Expediente'] == expediente_id]
+            obs_proyecto = df_observaciones[
+                df_observaciones['ID Expediente'].apply(normalize_project_id) == expediente_id
+            ]
             
             if obs_proyecto.empty:
                 print(f'  - Sin observaciones en tabla de Participación Ciudadana para este proyecto')
@@ -2157,7 +2421,9 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             # Build list of expediente document refs — downloaded on demand during analysis
             expediente_files_for_analysis = []
             if creds and not df_expediente.empty:
-                exp_proyecto = df_expediente[df_expediente['ID Expediente'] == expediente_id]
+                exp_proyecto = df_expediente[
+                    df_expediente['ID Expediente'].apply(normalize_project_id) == expediente_id
+                ]
                 if not exp_proyecto.empty:
                     log(f'  - {len(exp_proyecto)} documentos de expediente disponibles para análisis bajo demanda')
                     for exp_i, exp_row in exp_proyecto.iterrows():
@@ -2173,13 +2439,25 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             
             for obs_idx, obs in obs_proyecto.iterrows():
                 obs_url_descarga = obs.get('URL documento descarga', '')
+                obs_url_original = obs.get('URL documento original', '')
                 
                 # Check if analysis already exists in incremental mode
                 if incremental and existing_analysis:
-                    obs_key = f"{expediente_id}|{obs_url_descarga}"
-                    if obs_key in existing_analysis:
-                        print(f'  - Observación {obs_idx}: ✓ Usando análisis existente')
-                        observations_analysis.append(existing_analysis[obs_key])
+                    cached_obs = find_existing_analysis_entry_with_metadata(
+                        existing_analysis,
+                        expediente_id,
+                        obs_url_descarga,
+                        obs_url_original,
+                        sender=obs.get('Remitente', ''),
+                        addressee=obs.get('Destinatario', ''),
+                        date=obs.get('Fecha', ''),
+                    )
+                    if cached_obs:
+                        print(
+                            f'  - Observación {obs_idx}: ♻ Usando análisis previo '
+                            '(sin nueva búsqueda en ICE/Expediente)'
+                        )
+                        observations_analysis.append(cached_obs)
                         analysis_stats['reused'] += 1
                         continue
                 
@@ -2191,6 +2469,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'addressee': str(obs.get('Destinatario', '')),
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs.get('URL documento descarga', '')),
+                        'URL_doc_original': str(obs.get('URL documento original', '')),
                         'content': 'Documento no descargado',
                         'answer_ice': 'No se pudo analizar (documento no descargado)',
                         'answer_ice_source': '',
@@ -2207,6 +2486,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'addressee': str(obs.get('Destinatario', '')),
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
+                        'URL_doc_original': str(obs.get('URL documento original', '')),
                         'content': 'Error: No se pudo extraer ID del documento',
                         'answer_ice': 'No se pudo analizar',
                         'answer_ice_source': '',
@@ -2245,6 +2525,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'addressee': str(obs.get('Destinatario', '')),
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
+                        'URL_doc_original': str(obs.get('URL documento original', '')),
                         'content': analysis['content'],
                         'answer_ice': analysis['answer_ice'],
                         'answer_ice_source': analysis.get('answer_ice_source', ''),
@@ -2266,6 +2547,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'addressee': str(obs.get('Destinatario', '')),
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
+                        'URL_doc_original': str(obs.get('URL documento original', '')),
                         'content': 'Error al descargar documento',
                         'answer_ice': 'No se pudo analizar',
                         'answer_ice_source': '',
@@ -2275,36 +2557,54 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     analysis_stats['failed'] += 1
             
             # Extract observations embedded in the ICE document itself
-            if ice_file_path and os.path.exists(ice_file_path) and OPENAI_API_KEY:
+            ice_embedded_checked = False
+            ice_embedded_reused = False
+            project_key = normalize_project_id(expediente_id)
+            if incremental and existing_ice_checked_by_project.get(project_key, False):
+                ice_embedded_checked = True
+                ice_embedded_reused = True
+                ice_embedded_obs = existing_ice_embedded_by_project.get(project_key, [])
+                print(
+                    f'  - ♻ Usando análisis previo de observaciones embebidas ICE '
+                    f'({len(ice_embedded_obs)} encontradas previamente)'
+                )
+            elif ice_file_path and os.path.exists(ice_file_path) and OPENAI_API_KEY:
+                ice_embedded_checked = True
                 log(f'  - Buscando observaciones embebidas en el documento ICE...')
                 ice_embedded_obs = extract_ice_observations_with_openai(
                     ice_file_path, expediente_id,
                     pac_observations=observations_analysis,
                     temp_dir=temp_analysis_dir
                 )
-                if ice_embedded_obs:
-                    observations_analysis.extend(ice_embedded_obs)
-                    log(f'    ✓ {len(ice_embedded_obs)} observaciones adicionales encontradas en ICE')
-                    if obs_proyecto.empty:
-                        ice_obs_upgraded_projects.add(str(expediente_id))
-                    for ice_obs in ice_embedded_obs:
-                        new_row = {col: '' for col in df_observaciones.columns}
-                        new_row['ID Expediente'] = str(expediente_id)
-                        new_row['URL Proyecto'] = str(url_proyecto)
-                        new_row['Nombre del Proyecto'] = str(nombre_proyecto)
-                        new_row['Remitente'] = ice_obs.get('sender', '')
-                        new_row['Destinatario'] = ice_obs.get('addressee', '')
-                        new_row['Fecha'] = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
-                        new_row['URL documento original'] = str(proyecto.get('URL ICE original', ''))
-                        new_row['URL documento descarga'] = str(ice_url)
-                        new_row['Respuesta ICE'] = 'Sí'
-                        new_row['Fuente Respuesta ICE'] = str(ice_url)
-                        new_row['Respuesta Expediente'] = 'Sí' if ice_obs.get('answer_expediente_source', '') else 'No'
-                        new_row['Fuente Respuesta Expediente'] = ice_obs.get('answer_expediente_source', '')
-                        new_row['Fuente Observación'] = 'ICE'
-                        ice_new_rows_for_df.append(new_row)
+            else:
+                ice_embedded_obs = []
+
+            if ice_embedded_obs:
+                observations_analysis.extend(ice_embedded_obs)
+                log(f'    ✓ {len(ice_embedded_obs)} observaciones adicionales encontradas en ICE')
+                if obs_proyecto.empty:
+                    ice_obs_upgraded_projects.add(str(expediente_id))
+                for ice_obs in ice_embedded_obs:
+                    new_row = {col: '' for col in df_observaciones.columns}
+                    new_row['ID Expediente'] = str(expediente_id)
+                    new_row['URL Proyecto'] = str(url_proyecto)
+                    new_row['Nombre del Proyecto'] = str(nombre_proyecto)
+                    new_row['Remitente'] = ice_obs.get('sender', '')
+                    new_row['Destinatario'] = ice_obs.get('addressee', '')
+                    new_row['Fecha'] = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
+                    new_row['URL documento original'] = str(proyecto.get('URL ICE original', ''))
+                    new_row['URL documento descarga'] = str(ice_url)
+                    new_row['Respuesta ICE'] = 'Sí'
+                    new_row['Fuente Respuesta ICE'] = str(ice_url)
+                    new_row['Respuesta Expediente'] = 'Sí' if ice_obs.get('answer_expediente_source', '') else 'No'
+                    new_row['Fuente Respuesta Expediente'] = ice_obs.get('answer_expediente_source', '')
+                    new_row['Fuente Observación'] = 'ICE'
+                    ice_new_rows_for_df.append(new_row)
+            elif ice_embedded_checked:
+                if ice_embedded_reused:
+                    log('    - No se encontraron observaciones embebidas en el ICE (resultado reutilizado)')
                 else:
-                    log(f'    - No se encontraron observaciones embebidas en el ICE')
+                    log('    - No se encontraron observaciones embebidas en el ICE (resultado del análisis actual)')
 
             # Clean up ICE file after processing all observations for this project
             if ice_file_path:
@@ -2321,10 +2621,12 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 'region': str(proyecto.get('Región', '')),
                 'comuna': str(proyecto.get('Comuna', '')),
                 'tipo_proyecto': str(proyecto.get('Tipo de Proyecto', '')),
+                'fecha_presentacion_fecha_ingreso': str(proyecto.get('Fecha Presentación Fecha de Ingreso', '')),
                 'titular': str(proyecto.get('Titular', '')),
                 'estado': str(proyecto.get('Estado del Proyecto', '')),
                 'tiene_ice': str(proyecto.get('Existe ICE', '')),
                 'url_ice': str(proyecto.get('URL ICE local', '')),
+                'ice_embedded_checked': 'Sí' if ice_embedded_checked else 'No',
                 'observations': observations_analysis
             })
         
@@ -2343,32 +2645,77 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             for proj in analysis_results['projects']:
                 proj_id = proj.get('id', '')
                 for obs in proj.get('observations', []):
-                    key = f"{proj_id}|{obs.get('URL_doc', '')}"
-                    respuesta_ice_map[key] = has_ice_response(obs.get('answer_ice', ''))
-                    fuente_ice_map[key] = obs.get('answer_ice_source', '')
-                    respuesta_exp_map[key] = 'Sí' if obs.get('answer_expediente_source', '') else 'No'
-                    fuente_exp_map[key] = obs.get('answer_expediente_source', '')
+                    obs_url_doc = obs.get('URL_doc', '')
+                    obs_url_original = obs.get('URL_doc_original', '')
+                    set_analysis_map_value(
+                        respuesta_ice_map,
+                        proj_id,
+                        obs_url_doc,
+                        obs_url_original,
+                        has_ice_response(obs.get('answer_ice', '')),
+                    )
+                    set_analysis_map_value(
+                        fuente_ice_map,
+                        proj_id,
+                        obs_url_doc,
+                        obs_url_original,
+                        obs.get('answer_ice_source', ''),
+                    )
+                    set_analysis_map_value(
+                        respuesta_exp_map,
+                        proj_id,
+                        obs_url_doc,
+                        obs_url_original,
+                        'Sí' if obs.get('answer_expediente_source', '') else 'No',
+                    )
+                    set_analysis_map_value(
+                        fuente_exp_map,
+                        proj_id,
+                        obs_url_doc,
+                        obs_url_original,
+                        obs.get('answer_expediente_source', ''),
+                    )
             # All rows already in df_observaciones come from the PAC table
             df_observaciones['Fuente Observación'] = 'Participación Ciudadana'
             df_observaciones['Respuesta ICE'] = df_observaciones.apply(
-                lambda row: respuesta_ice_map.get(
-                    f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
-                ), axis=1
+                lambda row: get_analysis_map_value(
+                    respuesta_ice_map,
+                    row.get('ID Expediente', ''),
+                    row.get('URL documento descarga', ''),
+                    row.get('URL documento original', ''),
+                    'No',
+                ),
+                axis=1
             )
             df_observaciones['Fuente Respuesta ICE'] = df_observaciones.apply(
-                lambda row: fuente_ice_map.get(
-                    f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
-                ), axis=1
+                lambda row: get_analysis_map_value(
+                    fuente_ice_map,
+                    row.get('ID Expediente', ''),
+                    row.get('URL documento descarga', ''),
+                    row.get('URL documento original', ''),
+                    '',
+                ),
+                axis=1
             )
             df_observaciones['Respuesta Expediente'] = df_observaciones.apply(
-                lambda row: respuesta_exp_map.get(
-                    f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
-                ), axis=1
+                lambda row: get_analysis_map_value(
+                    respuesta_exp_map,
+                    row.get('ID Expediente', ''),
+                    row.get('URL documento descarga', ''),
+                    row.get('URL documento original', ''),
+                    'No',
+                ),
+                axis=1
             )
             df_observaciones['Fuente Respuesta Expediente'] = df_observaciones.apply(
-                lambda row: fuente_exp_map.get(
-                    f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
-                ), axis=1
+                lambda row: get_analysis_map_value(
+                    fuente_exp_map,
+                    row.get('ID Expediente', ''),
+                    row.get('URL documento descarga', ''),
+                    row.get('URL documento original', ''),
+                    '',
+                ),
+                axis=1
             )
             # Append ICE-embedded observation rows (Respuesta/Fuente set directly — not via map)
             if ice_new_rows_for_df:
@@ -2428,12 +2775,12 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         
         # Save JSON to file
         json_filename = f'analisis_observaciones_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
-        json_path = os.path.join(os.getcwd(), json_filename)
+        json_path = os.path.join(analysis_json_dir, json_filename)
         
         with open(json_path, 'w', encoding='utf-8') as f:
             json.dump(analysis_results, f, ensure_ascii=False, indent=2)
         
-        print(f'\n✓ JSON generado: {json_filename}')
+        print(f'\n✓ JSON generado: {json_path}')
         
         # Show analysis statistics if incremental mode
         if incremental:
@@ -2459,12 +2806,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 raise RuntimeError('No se pudo obtener URL de JSON en S3')
 
             print(f'✓ JSON subido a S3: {json_s3_url}')
-
-            # Clean up local JSON
-            try:
-                os.remove(json_path)
-            except:
-                pass
+            print(f'✓ JSON local conservado para incremental: {json_path}')
 
         except Exception as e:
             print(f'✗ Error subiendo JSON a S3: {e}')
@@ -2558,32 +2900,57 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
     print('\n' + '='*60)
     print('ANÁLISIS DE OBSERVACIONES E ICE CON OPENAI')
     print('='*60)
+
+    analysis_json_dir = get_analysis_json_dir()
     
     # Load existing analysis only when running in incremental mode
     existing_analysis = {}
+    existing_ice_embedded_by_project = {}
+    existing_ice_checked_by_project = {}
     analysis_stats = {'reused': 0, 'new': 0, 'failed': 0}
     if incremental:
-        json_files = sorted([f for f in os.listdir('.') if f.startswith('analisis_observaciones_') and f.endswith('.json')])
+        json_files = sorted([
+            f for f in os.listdir(analysis_json_dir)
+            if f.startswith('analisis_observaciones_') and f.endswith('.json')
+        ])
         if json_files:
             latest_json = json_files[-1]
-            print(f'\n🔄 MODO INCREMENTAL: Cargando análisis existente de {latest_json}')
+            latest_json_path = os.path.join(analysis_json_dir, latest_json)
+            print(f'\n🔄 MODO INCREMENTAL: Cargando análisis existente de {latest_json_path}')
             try:
-                with open(latest_json, 'r', encoding='utf-8') as f:
+                with open(latest_json_path, 'r', encoding='utf-8') as f:
                     prev_analysis = json.load(f)
                 
-                # Index by project_id -> observation URL
+                # Index by project_id and stable/legacy observation URL keys.
                 for proj in prev_analysis.get('projects', []):
-                    proj_id = proj.get('id', '')
-                    for obs in proj.get('observations', []):
-                        obs_url = obs.get('URL_doc', '')
-                        key = f"{proj_id}|{obs_url}"
-                        existing_analysis[key] = obs
+                    proj_id = normalize_project_id(proj.get('id', ''))
+                    proj_obs = proj.get('observations', [])
+                    ice_obs_prev = []
+                    for obs in proj_obs:
+                        index_existing_analysis_entry(existing_analysis, proj_id, obs)
+                        if is_ice_embedded_analysis_observation(obs):
+                            ice_obs_prev.append(obs)
+
+                    ice_checked_prev = proj.get('ice_embedded_checked', None)
+                    if ice_checked_prev is None:
+                        tiene_ice_prev = str(proj.get('tiene_ice', '')).strip().lower()
+                        ice_checked_prev = tiene_ice_prev in ('si', 'sí', 'yes', 'true', '1')
+                    else:
+                        ice_checked_prev = str(ice_checked_prev).strip().lower() in ('si', 'sí', 'yes', 'true', '1')
+
+                    if proj_id:
+                        existing_ice_checked_by_project[proj_id] = bool(ice_checked_prev)
+                        if ice_checked_prev:
+                            existing_ice_embedded_by_project[proj_id] = ice_obs_prev
                 
                 print(f'  ✓ Cargados {len(existing_analysis)} análisis existentes')
+                print(f'  ✓ Reutilizando archivo de análisis previo: {latest_json_path}')
                 print(f'  ℹ Solo se analizarán observaciones nuevas o sin análisis previo')
             except Exception as e:
                 print(f'  ⚠ Error cargando análisis previo: {e}')
                 existing_analysis = {}
+                existing_ice_embedded_by_project = {}
+                existing_ice_checked_by_project = {}
         else:
             print('\n⚠ Modo incremental solicitado pero no hay JSON previo, se analizarán todas las observaciones')
     else:
@@ -2602,14 +2969,16 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
     os.makedirs(temp_analysis_dir, exist_ok=True)
     
     for proj_idx, proyecto in df_proyectos.iterrows():
-        expediente_id = proyecto.get('ID Expediente', '')
+        expediente_id = normalize_project_id(proyecto.get('ID Expediente', ''))
         nombre_proyecto = proyecto.get('Nombre del Proyecto', '')
         url_proyecto = proyecto.get('URL Proyecto (Participación ciudadana)', '')
         
         print(f'\n[{proj_idx+1}/{len(df_proyectos)}] Analizando proyecto: {expediente_id}')
         
         # Get observations for this project
-        obs_proyecto = df_observaciones[df_observaciones['ID Expediente'] == expediente_id]
+        obs_proyecto = df_observaciones[
+            df_observaciones['ID Expediente'].apply(normalize_project_id) == expediente_id
+        ]
         
         if obs_proyecto.empty:
             print(f'  - Sin observaciones en tabla de Participación Ciudadana para este proyecto')
@@ -2639,7 +3008,9 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
         # Build list of expediente document refs — downloaded on demand during analysis
         expediente_files_for_analysis = []
         if creds and not df_expediente.empty:
-            exp_proyecto = df_expediente[df_expediente['ID Expediente'] == expediente_id]
+            exp_proyecto = df_expediente[
+                df_expediente['ID Expediente'].apply(normalize_project_id) == expediente_id
+            ]
             if not exp_proyecto.empty:
                 print(f'  - {len(exp_proyecto)} documentos de expediente disponibles para análisis bajo demanda')
                 for exp_i, exp_row in exp_proyecto.iterrows():
@@ -2655,13 +3026,25 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
         
         for obs_idx, obs in obs_proyecto.iterrows():
             obs_url_descarga = obs.get('URL documento descarga', '')
+            obs_url_original = obs.get('URL documento original', '')
             
             # Check if analysis already exists
             if existing_analysis:
-                obs_key = f"{expediente_id}|{obs_url_descarga}"
-                if obs_key in existing_analysis:
-                    print(f'  - Observación {obs_idx}: ✓ Usando análisis existente')
-                    observations_analysis.append(existing_analysis[obs_key])
+                cached_obs = find_existing_analysis_entry_with_metadata(
+                    existing_analysis,
+                    expediente_id,
+                    obs_url_descarga,
+                    obs_url_original,
+                    sender=obs.get('Remitente', ''),
+                    addressee=obs.get('Destinatario', ''),
+                    date=obs.get('Fecha', ''),
+                )
+                if cached_obs:
+                    print(
+                        f'  - Observación {obs_idx}: ♻ Usando análisis previo '
+                        '(sin nueva búsqueda en ICE/Expediente)'
+                    )
+                    observations_analysis.append(cached_obs)
                     analysis_stats['reused'] += 1
                     continue
             
@@ -2673,6 +3056,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     'addressee': str(obs.get('Destinatario', '')),
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs.get('URL documento descarga', '')),
+                    'URL_doc_original': str(obs.get('URL documento original', '')),
                     'content': 'Documento no descargado',
                     'answer_ice': 'No se pudo analizar (documento no descargado)',
                     'answer_ice_source': '',
@@ -2689,6 +3073,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     'addressee': str(obs.get('Destinatario', '')),
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
+                    'URL_doc_original': str(obs.get('URL documento original', '')),
                     'content': 'Error: No se pudo extraer ID del documento',
                     'answer_ice': 'No se pudo analizar',
                     'answer_ice_source': '',
@@ -2727,6 +3112,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     'addressee': str(obs.get('Destinatario', '')),
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
+                    'URL_doc_original': str(obs.get('URL documento original', '')),
                     'content': analysis['content'],
                     'answer_ice': analysis['answer_ice'],
                     'answer_ice_source': analysis.get('answer_ice_source', ''),
@@ -2748,6 +3134,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     'addressee': str(obs.get('Destinatario', '')),
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
+                    'URL_doc_original': str(obs.get('URL documento original', '')),
                     'content': 'Error al descargar documento',
                     'answer_ice': 'No se pudo analizar',
                     'answer_ice_source': '',
@@ -2757,36 +3144,54 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                 analysis_stats['failed'] += 1
         
         # Extract observations embedded in the ICE document itself
-        if ice_file_path and os.path.exists(ice_file_path) and OPENAI_API_KEY:
+        ice_embedded_checked = False
+        ice_embedded_reused = False
+        project_key = normalize_project_id(expediente_id)
+        if incremental and existing_ice_checked_by_project.get(project_key, False):
+            ice_embedded_checked = True
+            ice_embedded_reused = True
+            ice_embedded_obs = existing_ice_embedded_by_project.get(project_key, [])
+            print(
+                f'  - ♻ Usando análisis previo de observaciones embebidas ICE '
+                f'({len(ice_embedded_obs)} encontradas previamente)'
+            )
+        elif ice_file_path and os.path.exists(ice_file_path) and OPENAI_API_KEY:
+            ice_embedded_checked = True
             print(f'  - Buscando observaciones embebidas en el documento ICE...')
             ice_embedded_obs = extract_ice_observations_with_openai(
                 ice_file_path, expediente_id,
                 pac_observations=observations_analysis,
                 temp_dir=temp_analysis_dir
             )
-            if ice_embedded_obs:
-                observations_analysis.extend(ice_embedded_obs)
-                print(f'    ✓ {len(ice_embedded_obs)} observaciones adicionales encontradas en ICE')
-                if obs_proyecto.empty:
-                    ice_obs_upgraded_projects.add(str(expediente_id))
-                for ice_obs in ice_embedded_obs:
-                    new_row = {col: '' for col in df_observaciones.columns}
-                    new_row['ID Expediente'] = str(expediente_id)
-                    new_row['URL Proyecto'] = str(url_proyecto)
-                    new_row['Nombre del Proyecto'] = str(nombre_proyecto)
-                    new_row['Remitente'] = ice_obs.get('sender', '')
-                    new_row['Destinatario'] = ice_obs.get('addressee', '')
-                    new_row['Fecha'] = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
-                    new_row['URL documento original'] = str(proyecto.get('URL ICE original', ''))
-                    new_row['URL documento descarga'] = str(ice_url)
-                    new_row['Respuesta ICE'] = 'Sí'
-                    new_row['Fuente Respuesta ICE'] = str(ice_url)
-                    new_row['Respuesta Expediente'] = 'Sí' if ice_obs.get('answer_expediente_source', '') else 'No'
-                    new_row['Fuente Respuesta Expediente'] = ice_obs.get('answer_expediente_source', '')
-                    new_row['Fuente Observación'] = 'ICE'
-                    ice_new_rows_for_df.append(new_row)
+        else:
+            ice_embedded_obs = []
+
+        if ice_embedded_obs:
+            observations_analysis.extend(ice_embedded_obs)
+            print(f'    ✓ {len(ice_embedded_obs)} observaciones adicionales encontradas en ICE')
+            if obs_proyecto.empty:
+                ice_obs_upgraded_projects.add(str(expediente_id))
+            for ice_obs in ice_embedded_obs:
+                new_row = {col: '' for col in df_observaciones.columns}
+                new_row['ID Expediente'] = str(expediente_id)
+                new_row['URL Proyecto'] = str(url_proyecto)
+                new_row['Nombre del Proyecto'] = str(nombre_proyecto)
+                new_row['Remitente'] = ice_obs.get('sender', '')
+                new_row['Destinatario'] = ice_obs.get('addressee', '')
+                new_row['Fecha'] = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
+                new_row['URL documento original'] = str(proyecto.get('URL ICE original', ''))
+                new_row['URL documento descarga'] = str(ice_url)
+                new_row['Respuesta ICE'] = 'Sí'
+                new_row['Fuente Respuesta ICE'] = str(ice_url)
+                new_row['Respuesta Expediente'] = 'Sí' if ice_obs.get('answer_expediente_source', '') else 'No'
+                new_row['Fuente Respuesta Expediente'] = ice_obs.get('answer_expediente_source', '')
+                new_row['Fuente Observación'] = 'ICE'
+                ice_new_rows_for_df.append(new_row)
+        elif ice_embedded_checked:
+            if ice_embedded_reused:
+                print('    - No se encontraron observaciones embebidas en el ICE (resultado reutilizado)')
             else:
-                print(f'    - No se encontraron observaciones embebidas en el ICE')
+                print('    - No se encontraron observaciones embebidas en el ICE (resultado del análisis actual)')
 
         # Clean up ICE file after processing all observations for this project
         if ice_file_path:
@@ -2803,10 +3208,12 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
             'region': str(proyecto.get('Región', '')),
             'comuna': str(proyecto.get('Comuna', '')),
             'tipo_proyecto': str(proyecto.get('Tipo de Proyecto', '')),
+            'fecha_presentacion_fecha_ingreso': str(proyecto.get('Fecha Presentación Fecha de Ingreso', '')),
             'titular': str(proyecto.get('Titular', '')),
             'estado': str(proyecto.get('Estado del Proyecto', '')),
             'tiene_ice': str(proyecto.get('Existe ICE', '')),
             'url_ice': str(proyecto.get('URL ICE local', '')),
+            'ice_embedded_checked': 'Sí' if ice_embedded_checked else 'No',
             'observations': observations_analysis
         })
     
@@ -2825,32 +3232,77 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
         for proj in analysis_results['projects']:
             proj_id = proj.get('id', '')
             for obs in proj.get('observations', []):
-                key = f"{proj_id}|{obs.get('URL_doc', '')}"
-                respuesta_ice_map[key] = has_ice_response(obs.get('answer_ice', ''))
-                fuente_ice_map[key] = obs.get('answer_ice_source', '')
-                respuesta_exp_map[key] = 'Sí' if obs.get('answer_expediente_source', '') else 'No'
-                fuente_exp_map[key] = obs.get('answer_expediente_source', '')
+                obs_url_doc = obs.get('URL_doc', '')
+                obs_url_original = obs.get('URL_doc_original', '')
+                set_analysis_map_value(
+                    respuesta_ice_map,
+                    proj_id,
+                    obs_url_doc,
+                    obs_url_original,
+                    has_ice_response(obs.get('answer_ice', '')),
+                )
+                set_analysis_map_value(
+                    fuente_ice_map,
+                    proj_id,
+                    obs_url_doc,
+                    obs_url_original,
+                    obs.get('answer_ice_source', ''),
+                )
+                set_analysis_map_value(
+                    respuesta_exp_map,
+                    proj_id,
+                    obs_url_doc,
+                    obs_url_original,
+                    'Sí' if obs.get('answer_expediente_source', '') else 'No',
+                )
+                set_analysis_map_value(
+                    fuente_exp_map,
+                    proj_id,
+                    obs_url_doc,
+                    obs_url_original,
+                    obs.get('answer_expediente_source', ''),
+                )
         # All rows already in df_observaciones come from the PAC table
         df_observaciones['Fuente Observación'] = 'Participación Ciudadana'
         df_observaciones['Respuesta ICE'] = df_observaciones.apply(
-            lambda row: respuesta_ice_map.get(
-                f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
-            ), axis=1
+            lambda row: get_analysis_map_value(
+                respuesta_ice_map,
+                row.get('ID Expediente', ''),
+                row.get('URL documento descarga', ''),
+                row.get('URL documento original', ''),
+                'No',
+            ),
+            axis=1
         )
         df_observaciones['Fuente Respuesta ICE'] = df_observaciones.apply(
-            lambda row: fuente_ice_map.get(
-                f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
-            ), axis=1
+            lambda row: get_analysis_map_value(
+                fuente_ice_map,
+                row.get('ID Expediente', ''),
+                row.get('URL documento descarga', ''),
+                row.get('URL documento original', ''),
+                '',
+            ),
+            axis=1
         )
         df_observaciones['Respuesta Expediente'] = df_observaciones.apply(
-            lambda row: respuesta_exp_map.get(
-                f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", 'No'
-            ), axis=1
+            lambda row: get_analysis_map_value(
+                respuesta_exp_map,
+                row.get('ID Expediente', ''),
+                row.get('URL documento descarga', ''),
+                row.get('URL documento original', ''),
+                'No',
+            ),
+            axis=1
         )
         df_observaciones['Fuente Respuesta Expediente'] = df_observaciones.apply(
-            lambda row: fuente_exp_map.get(
-                f"{row.get('ID Expediente', '')}|{row.get('URL documento descarga', '')}", ''
-            ), axis=1
+            lambda row: get_analysis_map_value(
+                fuente_exp_map,
+                row.get('ID Expediente', ''),
+                row.get('URL documento descarga', ''),
+                row.get('URL documento original', ''),
+                '',
+            ),
+            axis=1
         )
         # Append ICE-embedded observation rows (Respuesta/Fuente set directly — not via map)
         if ice_new_rows_for_df:
@@ -2910,12 +3362,12 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
     
     # Save JSON to file
     json_filename = f'analisis_observaciones_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
-    json_path = os.path.join(os.getcwd(), json_filename)
+    json_path = os.path.join(analysis_json_dir, json_filename)
     
     with open(json_path, 'w', encoding='utf-8') as f:
         json.dump(analysis_results, f, ensure_ascii=False, indent=2)
     
-    print(f'\n✓ JSON generado: {json_filename}')
+    print(f'\n✓ JSON generado: {json_path}')
     
     # Show analysis statistics
     print(f'\n📊 Estadísticas de análisis:')
@@ -2939,12 +3391,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                 raise RuntimeError('No se pudo obtener URL de JSON en S3')
 
             print(f'✓ JSON subido a S3: {json_s3_url}')
-
-            # Clean up local JSON
-            try:
-                os.remove(json_path)
-            except:
-                pass
+            print(f'✓ JSON local conservado para incremental: {json_path}')
 
         except Exception as e:
             print(f'✗ Error subiendo JSON a S3: {e}')

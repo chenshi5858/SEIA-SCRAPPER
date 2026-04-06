@@ -1,0 +1,23 @@
+=== SEIA Scraper Log - 2026-04-04 00:32:32 ===
+
+📝 Log guardado en: scraper_log_20260404_003232.txt
+
+
+=== MODO: Extracción + Análisis completo ===
+Processing (1/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129171225
+
+  📄 Extrayendo documentos de expediente para 2129171225...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 64 documentos de expediente
+    ✓ Se extraerán 64 documentos de expediente
+Processing (2/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129177773
+
+  📄 Extrayendo documentos de expediente para 2129177773...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 51 documentos de expediente
+    ✓ Se extraerán 51 documentos de expediente
+Processing (3/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129362818
+
+=== Log finalizado - 2026-04-04 00:32:55 ===

@@ -461,6 +461,7 @@ def generate_html(data, json_filename):
         region = project.get('region', 'N/A')
         comuna = project.get('comuna', 'N/A')
         tipo_proyecto = project.get('tipo_proyecto', 'N/A')
+        fecha_presentacion = project.get('fecha_presentacion_fecha_ingreso') or project.get('Fecha Presentación Fecha de Ingreso', 'N/A')
         titular = project.get('titular', 'N/A')
         estado = project.get('estado', 'N/A')
         tiene_ice = project.get('tiene_ice', 'No')
@@ -485,6 +486,7 @@ def generate_html(data, json_filename):
                         <div><strong>Región:</strong> {region}</div>
                         <div><strong>Comuna:</strong> {comuna}</div>
                         <div><strong>Tipo:</strong> {tipo_proyecto}</div>
+                        <div><strong>Fecha Presentación/Ingreso:</strong> {fecha_presentacion}</div>
                         <div><strong>Titular:</strong> {titular}</div>
                         <div>{ice_badge} <span class="badge badge-estado">{estado}</span></div>
                     </div>

@@ -1,0 +1,508 @@
+=== SEIA Scraper Log - 2026-04-04 13:28:09 ===
+
+📝 Log guardado en: scraper_log_20260404_132809.txt
+
+
+=== MODO: Extracción + Análisis completo ===
+🔄 MODO INCREMENTAL ACTIVADO
+Processing (1/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129171225
+
+  📄 Extrayendo documentos de expediente para 2129171225...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 64 documentos de expediente
+    ✓ Se extraerán 64 documentos de expediente
+Processing (2/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129177773
+
+  📄 Extrayendo documentos de expediente para 2129177773...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 51 documentos de expediente
+    ✓ Se extraerán 51 documentos de expediente
+Processing (3/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129362818
+
+  📄 Extrayendo documentos de expediente para 2129362818...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 56 documentos de expediente
+    ✓ Se extraerán 56 documentos de expediente
+Processing (4/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129471762
+
+  📄 Extrayendo documentos de expediente para 2129471762...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 62 documentos de expediente
+    ✓ Se extraerán 62 documentos de expediente
+Processing (5/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129480500
+
+  📄 Extrayendo documentos de expediente para 2129480500...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 80 documentos de expediente
+    ✓ Se extraerán 80 documentos de expediente
+Processing (6/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129479005
+
+  📄 Extrayendo documentos de expediente para 2129479005...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 98 documentos de expediente
+    ✓ Se extraerán 98 documentos de expediente
+Processing (7/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129490619
+
+  📄 Extrayendo documentos de expediente para 2129490619...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 112 documentos de expediente
+    ✓ Se extraerán 112 documentos de expediente
+Processing (8/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129513159
+
+  📄 Extrayendo documentos de expediente para 2129513159...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 72 documentos de expediente
+    ✓ Se extraerán 72 documentos de expediente
+Processing (9/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129490953
+
+  📄 Extrayendo documentos de expediente para 2129490953...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 90 documentos de expediente
+    ✓ Se extraerán 90 documentos de expediente
+Processing (10/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129645422
+
+  📄 Extrayendo documentos de expediente para 2129645422...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 23 documentos de expediente
+    ✓ Se extraerán 23 documentos de expediente
+Processing (11/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129655046
+
+  📄 Extrayendo documentos de expediente para 2129655046...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 63 documentos de expediente
+    ✓ Se extraerán 63 documentos de expediente
+Processing (12/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129632088
+
+  📄 Extrayendo documentos de expediente para 2129632088...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 48 documentos de expediente
+    ✓ Se extraerán 48 documentos de expediente
+Processing (13/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129640748
+  🔄 Proyecto actualizado: 2129640748 (1 cambios)
+
+  📄 Extrayendo documentos de expediente para 2129640748...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 181 documentos de expediente
+    ✓ Se extraerán 181 documentos de expediente
+Processing (14/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129737043
+
+  📄 Extrayendo documentos de expediente para 2129737043...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 60 documentos de expediente
+    ✓ Se extraerán 60 documentos de expediente
+Processing (15/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129847671
+
+  📄 Extrayendo documentos de expediente para 2129847671...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 40 documentos de expediente
+    ✓ Se extraerán 40 documentos de expediente
+Processing (16/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129883489
+
+  📄 Extrayendo documentos de expediente para 2129883489...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 74 documentos de expediente
+    ✓ Se extraerán 74 documentos de expediente
+Processing (17/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129900978
+
+  📄 Extrayendo documentos de expediente para 2129900978...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 37 documentos de expediente
+    ✓ Se extraerán 37 documentos de expediente
+Processing (18/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130015058
+
+  📄 Extrayendo documentos de expediente para 2130015058...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 71 documentos de expediente
+    ✓ Se extraerán 71 documentos de expediente
+Processing (19/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130056928
+
+  📄 Extrayendo documentos de expediente para 2130056928...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 68 documentos de expediente
+    ✓ Se extraerán 68 documentos de expediente
+Processing (20/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130072738
+
+  📄 Extrayendo documentos de expediente para 2130072738...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 61 documentos de expediente
+    ✓ Se extraerán 61 documentos de expediente
+Processing (21/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130154656
+
+  📄 Extrayendo documentos de expediente para 2130154656...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 72 documentos de expediente
+    ✓ Se extraerán 72 documentos de expediente
+Processing (22/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130196670
+
+  📄 Extrayendo documentos de expediente para 2130196670...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 81 documentos de expediente
+    ✓ Se extraerán 81 documentos de expediente
+Processing (23/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130289251
+
+  📄 Extrayendo documentos de expediente para 2130289251...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 69 documentos de expediente
+    ✓ Se extraerán 69 documentos de expediente
+Processing (24/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130307900
+
+  📄 Extrayendo documentos de expediente para 2130307900...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 70 documentos de expediente
+    ✓ Se extraerán 70 documentos de expediente
+Processing (25/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130348352
+
+  📄 Extrayendo documentos de expediente para 2130348352...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 80 documentos de expediente
+    ✓ Se extraerán 80 documentos de expediente
+Processing (26/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130386304
+
+  📄 Extrayendo documentos de expediente para 2130386304...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 76 documentos de expediente
+    ✓ Se extraerán 76 documentos de expediente
+Processing (27/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130406827
+  🔄 Proyecto actualizado: 2130406827 (2 cambios)
+
+  📄 Extrayendo documentos de expediente para 2130406827...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 52 documentos de expediente
+    ✓ Se extraerán 52 documentos de expediente
+Processing (28/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130484534
+
+  📄 Extrayendo documentos de expediente para 2130484534...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 73 documentos de expediente
+    ✓ Se extraerán 73 documentos de expediente
+Processing (29/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130502645
+  🔄 Proyecto actualizado: 2130502645 (1 cambios)
+
+  📄 Extrayendo documentos de expediente para 2130502645...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 135 documentos de expediente
+    ✓ Se extraerán 135 documentos de expediente
+Processing (30/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130526443
+
+  📄 Extrayendo documentos de expediente para 2130526443...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 71 documentos de expediente
+    ✓ Se extraerán 71 documentos de expediente
+Processing (31/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130592083
+
+  📄 Extrayendo documentos de expediente para 2130592083...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 121 documentos de expediente
+    ✓ Se extraerán 121 documentos de expediente
+Processing (32/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130621114
+
+  📄 Extrayendo documentos de expediente para 2130621114...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 92 documentos de expediente
+    ✓ Se extraerán 92 documentos de expediente
+Processing (33/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130577300
+  🔄 Proyecto actualizado: 2130577300 (1 cambios)
+
+  📄 Extrayendo documentos de expediente para 2130577300...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 143 documentos de expediente
+    ✓ Se extraerán 143 documentos de expediente
+Processing (34/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130753831
+
+  📄 Extrayendo documentos de expediente para 2130753831...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 104 documentos de expediente
+    ✓ Se extraerán 104 documentos de expediente
+Processing (35/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130724252
+
+  📄 Extrayendo documentos de expediente para 2130724252...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 46 documentos de expediente
+    ✓ Se extraerán 46 documentos de expediente
+Processing (36/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130794605
+
+  📄 Extrayendo documentos de expediente para 2130794605...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 94 documentos de expediente
+    ✓ Se extraerán 94 documentos de expediente
+Processing (37/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130795857
+
+  📄 Extrayendo documentos de expediente para 2130795857...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 73 documentos de expediente
+    ✓ Se extraerán 73 documentos de expediente
+Processing (38/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130855060
+
+  📄 Extrayendo documentos de expediente para 2130855060...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 56 documentos de expediente
+    ✓ Se extraerán 56 documentos de expediente
+Processing (39/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130892863
+
+  📄 Extrayendo documentos de expediente para 2130892863...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 100 documentos de expediente
+    ✓ Se extraerán 100 documentos de expediente
+Processing (40/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130908507
+
+  📄 Extrayendo documentos de expediente para 2130908507...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 38 documentos de expediente
+    ✓ Se extraerán 38 documentos de expediente
+Processing (41/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130902043
+
+  📄 Extrayendo documentos de expediente para 2130902043...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 63 documentos de expediente
+    ✓ Se extraerán 63 documentos de expediente
+Processing (42/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130903110
+
+  📄 Extrayendo documentos de expediente para 2130903110...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 80 documentos de expediente
+    ✓ Se extraerán 80 documentos de expediente
+Processing (43/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130962688
+
+  📄 Extrayendo documentos de expediente para 2130962688...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 97 documentos de expediente
+    ✓ Se extraerán 97 documentos de expediente
+Processing (44/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130977145
+  🔄 Proyecto actualizado: 2130977145 (1 cambios)
+
+  📄 Extrayendo documentos de expediente para 2130977145...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 147 documentos de expediente
+    ✓ Se extraerán 147 documentos de expediente
+Processing (45/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130993828
+
+  📄 Extrayendo documentos de expediente para 2130993828...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 75 documentos de expediente
+    ✓ Se extraerán 75 documentos de expediente
+Processing (46/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2131026057
+
+  📄 Extrayendo documentos de expediente para 2131026057...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 91 documentos de expediente
+    ✓ Se extraerán 91 documentos de expediente
+Processing (47/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2131030523
+
+  📄 Extrayendo documentos de expediente para 2131030523...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 52 documentos de expediente
+    ✓ Se extraerán 52 documentos de expediente
+Processing (48/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2131114610
+
+  📄 Extrayendo documentos de expediente para 2131114610...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 95 documentos de expediente
+    ✓ Se extraerán 95 documentos de expediente
+Processing (49/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2131240401
+
+  📄 Extrayendo documentos de expediente para 2131240401...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 73 documentos de expediente
+    ✓ Se extraerán 73 documentos de expediente
+Processing (50/50): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2131304369
+
+  📄 Extrayendo documentos de expediente para 2131304369...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 68 documentos de expediente
+    ✓ Se extraerán 68 documentos de expediente
+
+Descargando y subiendo 18 documentos HTML...
+
+✓ Documentos de observaciones subidos exitosamente: 18/18
+
+Descargando y subiendo 38 documentos ICE...
+
+✓ Documentos ICE subidos exitosamente: 38/38
+
+Descargando y subiendo 3898 documentos de expediente...
+
+✓ Documentos de expediente subidos exitosamente: 3898/3898
+  - 64 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 51 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 56 documentos de expediente disponibles para análisis bajo demanda
+  - 62 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 80 documentos de expediente disponibles para análisis bajo demanda
+  - 98 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 112 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 72 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    ✓ 2 observaciones adicionales encontradas en ICE
+  - 90 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 23 documentos de expediente disponibles para análisis bajo demanda
+  - 63 documentos de expediente disponibles para análisis bajo demanda
+  - 48 documentos de expediente disponibles para análisis bajo demanda
+  - 181 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    ✓ 5 observaciones adicionales encontradas en ICE
+  - 60 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 40 documentos de expediente disponibles para análisis bajo demanda
+  - 74 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 37 documentos de expediente disponibles para análisis bajo demanda
+  - 71 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 68 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    ✓ 1 observaciones adicionales encontradas en ICE
+  - 61 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 72 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 81 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 69 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 70 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 80 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 76 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 52 documentos de expediente disponibles para análisis bajo demanda
+  - 73 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 135 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    ✓ 7 observaciones adicionales encontradas en ICE
+  - 71 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 121 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 92 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    ✓ 3 observaciones adicionales encontradas en ICE
+  - 143 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    ✓ 4 observaciones adicionales encontradas en ICE
+  - 104 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 46 documentos de expediente disponibles para análisis bajo demanda
+  - 94 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 73 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 56 documentos de expediente disponibles para análisis bajo demanda
+  - 100 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 38 documentos de expediente disponibles para análisis bajo demanda
+  - 63 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 80 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 97 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 147 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    ✓ 4 observaciones adicionales encontradas en ICE
+  - 75 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 91 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 52 documentos de expediente disponibles para análisis bajo demanda
+  - 95 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  - 73 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    ✓ 4 observaciones adicionales encontradas en ICE
+  - 68 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE
+  ✓ 30 observaciones embebidas en ICE agregadas a Observaciones
+  ✓ "Posee Observaciones" actualizado a "Sí" para 4 proyecto(s) con observaciones encontradas en ICE
+  ✓ Hoja "Proyectos" actualizada en Excel
+  ✓ Google Sheets "Proyectos" actualizado
+  ✓ Columnas "Respuesta", "Fuente Respuesta" y "Fuente Observación" agregadas al Excel (seia_observaciones.xlsx)
+  ✓ Google Sheets "Observaciones" actualizado con columnas de respuesta
+
+=== Log finalizado - 2026-04-04 15:16:24 ===

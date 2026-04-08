@@ -22,7 +22,10 @@ import io
 
 # OpenAI and PDF parsing
 from openai import OpenAI
-from PyPDF2 import PdfReader
+try:
+    from pypdf import PdfReader
+except Exception:
+    from PyPDF2 import PdfReader
 from dotenv import load_dotenv
 
 
@@ -182,16 +185,126 @@ def upload_file_to_drive(creds, file_path, file_name, folder_id, skip_if_exists=
 
 
 def extract_text_from_pdf(pdf_path):
-    """Extract text content from a PDF file."""
+    """Extract text from PDF using selectable text first, then OCR fallback."""
+    selectable_text = ''
     try:
         reader = PdfReader(pdf_path)
-        text = ''
+        chunks = []
         for page in reader.pages:
-            text += page.extract_text() + '\n'
-        return text.strip()
+            page_text = page.extract_text() or ''
+            if page_text.strip():
+                chunks.append(page_text)
+        selectable_text = clean_extracted_text('\n\n'.join(chunks))
     except Exception as e:
         print(f'  - Error reading PDF {pdf_path}: {e}')
+
+    if is_extracted_text_sufficient(selectable_text):
+        return selectable_text
+
+    fitz_text = extract_text_from_pdf_with_pymupdf(pdf_path)
+    if is_extracted_text_sufficient(fitz_text):
+        return fitz_text
+
+    print('  - Texto PDF no seleccionable o insuficiente; intentando OCR...')
+    ocr_text = extract_text_from_pdf_with_ocr(pdf_path)
+    if ocr_text:
+        return ocr_text
+
+    return fitz_text or selectable_text
+
+
+def extract_text_from_pdf_with_pymupdf(pdf_path):
+    """Alternative selectable-text extraction using PyMuPDF."""
+    try:
+        import fitz
+    except Exception:
         return ''
+
+    doc = None
+    chunks = []
+    try:
+        doc = fitz.open(pdf_path)
+        for page in doc:
+            page_text = page.get_text('text') or ''
+            if page_text.strip():
+                chunks.append(page_text)
+    except Exception as e:
+        print(f'  - Error leyendo PDF con PyMuPDF {pdf_path}: {e}')
+        return ''
+    finally:
+        try:
+            if doc is not None:
+                doc.close()
+        except Exception:
+            pass
+
+    return clean_extracted_text('\n\n'.join(chunks))
+
+
+def extract_text_from_pdf_with_ocr(pdf_path, ocr_lang='spa'):
+    """Fallback OCR extraction for scanned/non-selectable PDFs."""
+    try:
+        import fitz
+        import pytesseract
+        from PIL import Image
+    except Exception as e:
+        print(f'  - OCR no disponible para {pdf_path}: {e}')
+        return ''
+
+    tesseract_cmd = str(os.getenv('TESSERACT_CMD', '')).strip()
+    if tesseract_cmd:
+        pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+
+    lang = str(os.getenv('TESSERACT_LANG', ocr_lang)).strip() or ocr_lang
+
+    text_chunks = []
+    doc = None
+    try:
+        doc = fitz.open(pdf_path)
+        for page_idx in range(doc.page_count):
+            page = doc.load_page(page_idx)
+            pix = page.get_pixmap(dpi=250, alpha=False)
+            image = Image.open(io.BytesIO(pix.tobytes('png')))
+            page_text = pytesseract.image_to_string(image, lang=lang)
+            if page_text and page_text.strip():
+                text_chunks.append(page_text)
+    except Exception as e:
+        print(f'  - Error OCR en PDF {pdf_path}: {e}')
+        print('  - Consejo: instala Tesseract OCR o define TESSERACT_CMD en tu .env con la ruta a tesseract.exe')
+        return ''
+    finally:
+        try:
+            if doc is not None:
+                doc.close()
+        except Exception:
+            pass
+
+    return clean_extracted_text('\n\n'.join(text_chunks))
+
+
+def clean_extracted_text(text):
+    """Normalize extracted text and remove noisy whitespace artifacts."""
+    if text is None:
+        return ''
+
+    cleaned = str(text)
+    cleaned = cleaned.replace('\r', '\n').replace('\xa0', ' ')
+    cleaned = re.sub(r'[ \t]+', ' ', cleaned)
+    cleaned = re.sub(r'\n[ \t]+', '\n', cleaned)
+    cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+    cleaned = '\n'.join(line.strip() for line in cleaned.splitlines())
+    cleaned = '\n'.join(line for line in cleaned.splitlines() if line)
+    return cleaned.strip()
+
+
+def is_extracted_text_sufficient(text, min_chars=180):
+    """Heuristic to decide whether extracted selectable text is usable."""
+    normalized = clean_extracted_text(text)
+    if len(normalized) < min_chars:
+        return False
+
+    alpha_count = sum(1 for c in normalized if c.isalpha())
+    return alpha_count >= max(40, int(len(normalized) * 0.2))
 
 
 def extract_text_from_html(html_path):
@@ -200,17 +313,101 @@ def extract_text_from_html(html_path):
         with open(html_path, 'r', encoding='utf-8', errors='ignore') as f:
             soup = BeautifulSoup(f.read(), 'lxml')
             # Remove script and style elements
-            for script in soup(["script", "style"]):
+            for script in soup(["script", "style", "noscript", "svg"]):
                 script.decompose()
-            text = soup.get_text()
-            # Clean up whitespace
-            lines = (line.strip() for line in text.splitlines())
-            chunks = (phrase.strip() for line in lines for phrase in line.split("  "))
-            text = '\n'.join(chunk for chunk in chunks if chunk)
-            return text
+            text = soup.get_text(separator='\n')
+            return clean_extracted_text(text)
     except Exception as e:
         print(f'  - Error reading HTML {html_path}: {e}')
         return ''
+
+
+def detect_extension_from_bytes(content, default_ext='.html'):
+    """Infer document extension from raw bytes."""
+    if not content:
+        return default_ext
+
+    head = bytes(content[:4096]).lstrip()
+    head_lower = head.lower()
+
+    if head.startswith(b'%PDF-'):
+        return '.pdf'
+    if b'<!doctype html' in head_lower or b'<html' in head_lower or b'<body' in head_lower:
+        return '.html'
+    return default_ext
+
+
+def detect_document_type_from_file(file_path):
+    """Detect whether a local file is PDF or HTML using signature + extension."""
+    if not file_path or not os.path.exists(file_path):
+        return 'unknown'
+
+    try:
+        with open(file_path, 'rb') as f:
+            head = f.read(4096)
+    except Exception:
+        head = b''
+
+    ext = detect_extension_from_bytes(head, default_ext='')
+    if ext == '.pdf':
+        return 'pdf'
+    if ext == '.html':
+        return 'html'
+
+    lower_path = str(file_path).lower()
+    if lower_path.endswith('.pdf'):
+        return 'pdf'
+    if lower_path.endswith('.html') or lower_path.endswith('.htm'):
+        return 'html'
+
+    return 'unknown'
+
+
+def normalize_local_document_path(file_path, expected_type):
+    """Ensure local filename extension matches detected type for downstream tools."""
+    if expected_type not in ('pdf', 'html'):
+        return file_path
+
+    expected_ext = '.pdf' if expected_type == 'pdf' else '.html'
+    if str(file_path).lower().endswith(expected_ext):
+        return file_path
+
+    normalized_path = os.path.splitext(file_path)[0] + expected_ext
+    try:
+        os.replace(file_path, normalized_path)
+        return normalized_path
+    except Exception:
+        return file_path
+
+
+def extract_observation_text(file_path):
+    """Extract plain text from an observation document (PDF/HTML)."""
+    if not file_path or not os.path.exists(file_path):
+        return ''
+
+    detected_type = detect_document_type_from_file(file_path)
+    if detected_type == 'pdf':
+        return extract_text_from_pdf(file_path)
+    if detected_type == 'html':
+        return extract_text_from_html(file_path)
+
+    pdf_text = extract_text_from_pdf(file_path)
+    if is_extracted_text_sufficient(pdf_text):
+        return pdf_text
+
+    html_text = extract_text_from_html(file_path)
+    if html_text:
+        return html_text
+
+    return ''
+
+
+def truncate_for_prompt(text, max_chars=4000):
+    """Limit long text fragments before injecting them into prompts."""
+    normalized = clean_extracted_text(text)
+    if len(normalized) <= max_chars:
+        return normalized
+    return normalized[:max_chars].rstrip() + '...'
 
 
 def download_file_from_drive(creds, file_id, save_path):
@@ -320,6 +517,17 @@ def analyze_observation_with_openai(observation_file_path, ice_file_path, observ
     
     try:
         client = OpenAI(api_key=OPENAI_API_KEY)
+
+        local_observation_text = extract_observation_text(observation_file_path)
+        if local_observation_text:
+            print(f'    - Texto local extraído para apoyo ({len(local_observation_text)} caracteres)')
+            local_text_context = (
+                '\n\nTexto extraído localmente del documento (incluye OCR si fue necesario). '
+                'Úsalo como referencia adicional, priorizando siempre el contenido real del documento adjunto:\n'
+                f'{truncate_for_prompt(local_observation_text)}\n'
+            )
+        else:
+            local_text_context = ''
         
         # Upload observation file to OpenAI
         print(f'    - Subiendo archivo de observación a OpenAI...')
@@ -358,6 +566,8 @@ Metadatos:
 - Remitente: {observation_metadata.get('sender', 'N/A')}
 - Destinatario: {observation_metadata.get('addressee', 'N/A')}
 - Fecha: {observation_metadata.get('date', 'N/A')}
+
+    {local_text_context}
 
 Extrae y resume la observación principal del documento adjunto (si no puedes extraer el contenido del documento o no es legible, quiero que solamente respondas textualmente "No se pudo extraer el contenido del documento de observación"):"""
         
@@ -426,6 +636,8 @@ Entrega una respuesta concreta, clara y concisa."""
                 if not download_file_from_drive(creds, exp_drive_fid, exp_local):
                     print(f'      - Error descargando {exp_name}, saltando...')
                     continue
+                detected_exp_type = detect_document_type_from_file(exp_local)
+                exp_local = normalize_local_document_path(exp_local, detected_exp_type)
                 print(f'      - Subiendo a OpenAI: {exp_name}...')
                 exp_fid = upload_file_to_openai(client, exp_local)
                 try:
@@ -686,6 +898,9 @@ def download_document(url, save_path, session):
             extension = '.pdf'
         elif 'text/html' in content_type or 'text/plain' in content_type:
             extension = '.html'
+
+        if extension == '.html':
+            extension = detect_extension_from_bytes(response.content, default_ext=extension)
         
         with open(save_path, 'wb') as f:
             f.write(response.content)
@@ -1572,10 +1787,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     final_temp_path = os.path.join(temp_dir, final_filename) # final file path with extension
 
                     try:
-                        os.rename(temp_path, final_temp_path) # rename temp file to final name with extension
-                    except:
+                        os.replace(temp_path, final_temp_path)
+                    except Exception as rename_error:
+                        print(f'    - Advertencia renombrando temporal: {rename_error}. Se mantiene ruta temporal con extensión lógica.')
                         final_temp_path = temp_path
-                        final_filename = base_filename + '_temp'
 
                     print(f'    - Tipo detectado: {extension[1:].upper()}')
                 
@@ -1686,10 +1901,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         final_temp_path = os.path.join(temp_dir, final_filename)
 
                         try:
-                            os.rename(temp_path, final_temp_path)
-                        except:
+                            os.replace(temp_path, final_temp_path)
+                        except Exception as rename_error:
+                            print(f'    - Advertencia renombrando temporal: {rename_error}. Se mantiene ruta temporal con extensión lógica.')
                             final_temp_path = temp_path
-                            final_filename = base_filename + '_temp'
 
                         print(f'    - Tipo detectado: {extension[1:].upper()}')
                     
@@ -1794,10 +2009,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     final_temp_path = os.path.join(temp_dir, final_filename)
 
                     try:
-                        os.rename(temp_path, final_temp_path)
-                    except:
+                        os.replace(temp_path, final_temp_path)
+                    except Exception as rename_error:
+                        print(f'    - Advertencia renombrando temporal: {rename_error}. Se mantiene ruta temporal con extensión lógica.')
                         final_temp_path = temp_path
-                        final_filename = base_filename + '_temp'
 
                     print(f'    - Tipo detectado: {extension[1:].upper()}')
                 
@@ -2049,6 +2264,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         ice_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_ICE.html')
                     
                     if download_file_from_drive(creds, file_id, ice_file_path):
+                        ice_detected_type = detect_document_type_from_file(ice_file_path)
+                        ice_file_path = normalize_local_document_path(ice_file_path, ice_detected_type)
                         file_size = os.path.getsize(ice_file_path)
                         print(f'    ✓ ICE descargado ({file_size} bytes)')
                     else:
@@ -2125,8 +2342,12 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     obs_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_obs_{obs_idx}.html')
                 
                 if download_file_from_drive(creds, file_id, obs_file_path):
+                    detected_doc_type = detect_document_type_from_file(obs_file_path)
+                    obs_file_path = normalize_local_document_path(obs_file_path, detected_doc_type)
                     file_size = os.path.getsize(obs_file_path)
                     print(f'    - Documento descargado ({file_size} bytes)')
+                    if detected_doc_type in ('pdf', 'html'):
+                        print(f'    - Tipo real detectado por firma: {detected_doc_type.upper()}')
                     
                     # Analyze with OpenAI using file paths
                     print(f'    - Analizando con OpenAI...')
@@ -2545,6 +2766,8 @@ def analyze_from_excel(excel_path, incremental=False):
                     ice_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_ICE.html')
                 
                 if download_file_from_drive(creds, file_id, ice_file_path):
+                    ice_detected_type = detect_document_type_from_file(ice_file_path)
+                    ice_file_path = normalize_local_document_path(ice_file_path, ice_detected_type)
                     file_size = os.path.getsize(ice_file_path)
                     print(f'    ✓ ICE descargado ({file_size} bytes)')
                 else:
@@ -2621,8 +2844,12 @@ def analyze_from_excel(excel_path, incremental=False):
                 obs_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_obs_{obs_idx}.html')
             
             if download_file_from_drive(creds, file_id, obs_file_path):
+                detected_doc_type = detect_document_type_from_file(obs_file_path)
+                obs_file_path = normalize_local_document_path(obs_file_path, detected_doc_type)
                 file_size = os.path.getsize(obs_file_path)
                 print(f'    - Documento descargado ({file_size} bytes)')
+                if detected_doc_type in ('pdf', 'html'):
+                    print(f'    - Tipo real detectado por firma: {detected_doc_type.upper()}')
                 
                 # Analyze with OpenAI using file paths
                 print(f'    - Analizando con OpenAI...')

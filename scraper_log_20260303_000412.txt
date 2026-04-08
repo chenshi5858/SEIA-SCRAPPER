@@ -1,9 +1,0 @@
-=== SEIA Scraper Log - 2026-03-03 00:04:12 ===
-
-📝 Log guardado en: scraper_log_20260303_000412.txt
-
-
-=== MODO: Extracción + Análisis completo ===
-🔄 MODO INCREMENTAL ACTIVADO
-
-=== Log finalizado - 2026-03-03 00:04:21 ===

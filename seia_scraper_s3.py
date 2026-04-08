@@ -4,6 +4,9 @@ import builtins
 from urllib.parse import urljoin, urlparse, quote
 import os
 import json
+import io
+import shutil
+import html as html_lib
 
 import requests
 import pandas as pd
@@ -21,7 +24,10 @@ import pickle
 
 # OpenAI and PDF parsing
 from openai import OpenAI
-from PyPDF2 import PdfReader
+try:
+    from pypdf import PdfReader
+except Exception:
+    from PyPDF2 import PdfReader
 from dotenv import load_dotenv
 
 
@@ -82,6 +88,45 @@ S3_JSON_DIR = 'json'
 SCOPES = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']
 SPREADSHEET_ID = '11Ug3kT5VhpBO0550ahWtM38kyV-bsWD7RQqWXuDF0Rg' # For testing: 11Ug3kT5VhpBO0550ahWtM38kyV-bsWD7RQqWXuDF0Rg For production: 1zPdGORHPMbn4ScwwhAh_IV-hZIgRR2mCABnKM0rn-yM
 OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')
+OPENAI_EMBEDDING_MODEL_DEFAULT = os.getenv('OPENAI_EMBEDDING_MODEL', 'text-embedding-3-small').strip() or 'text-embedding-3-small'
+
+BACKEND_CORE_API_ROOT = os.getenv('BACKEND_CORE_API_ROOT', 'https://sea-core-zufg2.ondigitalocean.app/api/core/').strip()
+BACKEND_DOCS_API_ROOT = os.getenv('BACKEND_DOCS_API_ROOT', 'https://sea-core-zufg2.ondigitalocean.app/api/docs/').strip()
+
+PROYECTOS_REQUIRED_COLUMNS = [
+    'ID Expediente',
+    'URL Proyecto (Participación ciudadana)',
+    'Nombre del Proyecto',
+    'URL ICE local',
+    'Posee Observaciones',
+]
+
+OBSERVACIONES_REQUIRED_COLUMNS = [
+    'ID Expediente',
+    'URL Proyecto',
+    'Nombre del Proyecto',
+    'Año Presentación',
+    'Tipo de Remitente',
+    'Remitente',
+    'Destinatario',
+    'Fecha',
+    'URL documento original',
+    'URL documento descarga',
+]
+
+EXPEDIENTE_REQUIRED_COLUMNS = [
+    'ID Expediente',
+    'URL Proyecto',
+    'Nombre del Proyecto',
+    'Año Presentación',
+    'N°',
+    'Folio',
+    'Remitido por',
+    'Destinatario',
+    'Fecha de generación / Fecha de Of. Partes',
+    'URL Documento',
+    'URL documento descarga',
+]
 
 # Global log file handle
 LOG_FILE = None
@@ -305,6 +350,27 @@ def normalize_project_id(project_id):
     return raw
 
 
+def ensure_dataframe_columns(df, required_columns):
+    """Ensure required columns exist even when DataFrame is empty."""
+    if not isinstance(df, pd.DataFrame):
+        df = pd.DataFrame(df)
+
+    for column in required_columns:
+        if column not in df.columns:
+            df[column] = ''
+
+    return df
+
+
+def filter_dataframe_by_expediente_id(df, expediente_id):
+    """Safely filter rows by normalized expediente id."""
+    if not isinstance(df, pd.DataFrame) or 'ID Expediente' not in df.columns:
+        return pd.DataFrame(columns=getattr(df, 'columns', []))
+
+    normalized_id = normalize_project_id(expediente_id)
+    return df[df['ID Expediente'].apply(normalize_project_id) == normalized_id]
+
+
 def normalize_text_token(value):
     """Normalize free text used in fallback matching keys."""
     if value is None or pd.isna(value):
@@ -522,17 +588,409 @@ def upload_file_to_drive(creds, file_path, file_name, folder_id, skip_if_exists=
         return ''
 
 
+_TESSERACT_CMD_CACHE = None
+
+
+def resolve_tesseract_command():
+    """Locate tesseract.exe from env var, PATH, or common Windows install paths."""
+    global _TESSERACT_CMD_CACHE
+
+    if _TESSERACT_CMD_CACHE is not None:
+        return _TESSERACT_CMD_CACHE
+
+    env_cmd = str(os.getenv('TESSERACT_CMD', '')).strip().strip('"')
+    if env_cmd:
+        if os.path.exists(env_cmd):
+            _TESSERACT_CMD_CACHE = env_cmd
+            print(f'  - Tesseract detectado via TESSERACT_CMD: {_TESSERACT_CMD_CACHE}')
+            return _TESSERACT_CMD_CACHE
+        print(f'  - TESSERACT_CMD configurado pero no existe: {env_cmd}')
+
+    path_cmd = shutil.which('tesseract')
+    if path_cmd:
+        _TESSERACT_CMD_CACHE = path_cmd
+        print(f'  - Tesseract detectado en PATH: {_TESSERACT_CMD_CACHE}')
+        return _TESSERACT_CMD_CACHE
+
+    common_paths = [
+        r'C:\Program Files\Tesseract-OCR\tesseract.exe',
+        r'C:\Program Files (x86)\Tesseract-OCR\tesseract.exe',
+    ]
+    local_app_data = str(os.getenv('LOCALAPPDATA', '')).strip()
+    if local_app_data:
+        common_paths.append(os.path.join(local_app_data, 'Programs', 'Tesseract-OCR', 'tesseract.exe'))
+
+    for candidate in common_paths:
+        if candidate and os.path.exists(candidate):
+            _TESSERACT_CMD_CACHE = candidate
+            print(f'  - Tesseract detectado en ruta conocida: {_TESSERACT_CMD_CACHE}')
+            return _TESSERACT_CMD_CACHE
+
+    _TESSERACT_CMD_CACHE = ''
+    print('  - Tesseract no detectado (PATH/TESSERACT_CMD/rutas comunes).')
+    return _TESSERACT_CMD_CACHE
+
+
+def resolve_tessdata_dir(tesseract_cmd):
+    """Resolve tessdata directory from env or tesseract installation path."""
+    env_prefix = str(os.getenv('TESSDATA_PREFIX', '')).strip().strip('"')
+    project_tessdata = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tessdata')
+    candidates = []
+    if env_prefix:
+        candidates.append(env_prefix)
+        candidates.append(os.path.join(env_prefix, 'tessdata'))
+
+    candidates.append(project_tessdata)
+
+    if tesseract_cmd:
+        install_dir = os.path.dirname(tesseract_cmd)
+        candidates.append(os.path.join(install_dir, 'tessdata'))
+        candidates.append(install_dir)
+
+    for candidate in candidates:
+        if not candidate or not os.path.isdir(candidate):
+            continue
+        try:
+            files = os.listdir(candidate)
+        except Exception:
+            continue
+        if any(str(name).lower().endswith('.traineddata') for name in files):
+            return candidate
+
+    return ''
+
+
+def list_available_tesseract_languages(tessdata_dir):
+    """List installed tesseract language packs from tessdata directory."""
+    if not tessdata_dir or not os.path.isdir(tessdata_dir):
+        return []
+
+    langs = []
+    try:
+        for name in os.listdir(tessdata_dir):
+            lower = str(name).lower()
+            if lower.endswith('.traineddata'):
+                langs.append(lower[:-12])
+    except Exception:
+        return []
+
+    return sorted(set(langs))
+
+
+def resolve_ocr_lang(requested_lang, available_langs):
+    """Resolve OCR language string against installed traineddata files."""
+    requested_parts = [p.strip().lower() for p in str(requested_lang or '').split('+') if p.strip()]
+    available = {str(lang).strip().lower() for lang in (available_langs or [])}
+
+    if not available:
+        return '+'.join(requested_parts) if requested_parts else 'spa'
+
+    valid_parts = [lang for lang in requested_parts if lang in available]
+    if valid_parts:
+        return '+'.join(valid_parts)
+
+    if 'spa' in available:
+        return 'spa'
+    if 'eng' in available:
+        return 'eng'
+    return sorted(available)[0]
+
+
 def extract_text_from_pdf(pdf_path):
-    """Extract text content from a PDF file."""
+    """Extract text from PDF using selectable text first, then OCR fallback."""
+    print('  - Intentando extracción con pypdf...')
+    selectable_text = ''
     try:
         reader = PdfReader(pdf_path)
-        text = ''
+        total_pages = len(reader.pages)
+        chunks = []
         for page in reader.pages:
-            text += page.extract_text() + '\n'
-        return text.strip()
+            page_text = page.extract_text() or ''
+            if page_text.strip():
+                chunks.append(page_text)
+        selectable_text = clean_extracted_text('\n\n'.join(chunks))
+        print(
+            f'  - pypdf procesó {total_pages} páginas; '
+            f'con texto útil en {len(chunks)} página(s), {len(selectable_text)} caracteres finales.'
+        )
     except Exception as e:
-        print(f'  - Error reading PDF {pdf_path}: {e}')
+        print(f'  - pypdf falló en {pdf_path}: {e}')
+
+    if is_extracted_text_sufficient(selectable_text):
+        print(f'  - pypdf exitoso ({len(selectable_text)} caracteres útiles)')
+        return selectable_text
+    if selectable_text:
+        print(f'  - pypdf devolvió texto insuficiente ({len(selectable_text)} caracteres).')
+    else:
+        print('  - pypdf no pudo extraer texto util del PDF.')
+
+    fitz_text = extract_text_from_pdf_with_pymupdf(pdf_path)
+    if is_extracted_text_sufficient(fitz_text):
+        print(f'  - PyMuPDF exitoso ({len(fitz_text)} caracteres útiles)')
+        return fitz_text
+    if fitz_text:
+        print(f'  - PyMuPDF devolvió texto insuficiente ({len(fitz_text)} caracteres).')
+    else:
+        print('  - PyMuPDF no pudo extraer texto util del PDF.')
+
+    print('  - Texto PDF no seleccionable o insuficiente; intentando OCR...')
+    ocr_text = extract_text_from_pdf_with_ocr(pdf_path)
+    if ocr_text:
+        print(f'  - OCR exitoso ({len(ocr_text)} caracteres útiles)')
+        return ocr_text
+
+    return fitz_text or selectable_text
+
+
+def extract_text_from_pdf_with_pymupdf(pdf_path):
+    """Alternative selectable-text extraction using PyMuPDF."""
+    try:
+        import fitz
+    except Exception:
         return ''
+
+    doc = None
+    chunks = []
+    try:
+        doc = fitz.open(pdf_path)
+        for page in doc:
+            page_text = page.get_text('text') or ''
+            if page_text.strip():
+                chunks.append(page_text)
+    except Exception as e:
+        print(f'  - Error leyendo PDF con PyMuPDF {pdf_path}: {e}')
+        return ''
+    finally:
+        try:
+            if doc is not None:
+                doc.close()
+        except Exception:
+            pass
+
+    return clean_extracted_text('\n\n'.join(chunks))
+
+
+def extract_text_from_pdf_with_ocr(pdf_path, ocr_lang='spa'):
+    """Fallback OCR extraction for scanned/non-selectable PDFs."""
+    try:
+        import fitz
+        import pytesseract
+        from PIL import Image
+    except Exception as e:
+        print(f'  - OCR no disponible para {pdf_path}: {e}')
+        return ''
+
+    tesseract_cmd = resolve_tesseract_command()
+    if not tesseract_cmd:
+        print('  - OCR falló: no se encontró ejecutable de Tesseract.')
+        print('  - Consejo: instala Tesseract OCR o define TESSERACT_CMD en tu .env con la ruta a tesseract.exe')
+        return ''
+
+    pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+
+    tessdata_dir = resolve_tessdata_dir(tesseract_cmd)
+    if tessdata_dir:
+        current_prefix = str(os.getenv('TESSDATA_PREFIX', '')).strip().strip('"')
+        if not current_prefix:
+            os.environ['TESSDATA_PREFIX'] = tessdata_dir
+            print(f'  - TESSDATA_PREFIX configurado automáticamente: {tessdata_dir}')
+    else:
+        print('  - Advertencia: no se detectó carpeta tessdata con idiomas OCR.')
+
+    requested_lang = str(os.getenv('TESSERACT_LANG', ocr_lang)).strip() or ocr_lang
+    available_langs = list_available_tesseract_languages(tessdata_dir)
+    if available_langs:
+        lang = resolve_ocr_lang(requested_lang, available_langs)
+        if lang != requested_lang:
+            print(
+                f'  - Idioma OCR solicitado="{requested_lang}" no disponible. '
+                f'Usando fallback="{lang}". Idiomas instalados: {", ".join(available_langs)}'
+            )
+    else:
+        lang = requested_lang
+
+    try:
+        tesseract_version = str(pytesseract.get_tesseract_version())
+        print(f'  - Tesseract operativo ({tesseract_cmd}) versión {tesseract_version}')
+    except Exception as e:
+        print(f'  - Tesseract falló al inicializar ({tesseract_cmd}): {e}')
+        print('  - Consejo: instala Tesseract OCR o define TESSERACT_CMD en tu .env con la ruta a tesseract.exe')
+        return ''
+
+    print(f'  - Ejecutando OCR con idioma={lang}...')
+
+    text_chunks = []
+    doc = None
+    try:
+        doc = fitz.open(pdf_path)
+        for page_idx in range(doc.page_count):
+            page = doc.load_page(page_idx)
+            pix = page.get_pixmap(dpi=250, alpha=False)
+            image = Image.open(io.BytesIO(pix.tobytes('png')))
+            page_text = pytesseract.image_to_string(image, lang=lang)
+            if page_text and page_text.strip():
+                text_chunks.append(page_text)
+    except Exception as e:
+        print(f'  - Error OCR en PDF {pdf_path}: {e}')
+        print('  - Consejo: instala Tesseract OCR o define TESSERACT_CMD en tu .env con la ruta a tesseract.exe')
+        return ''
+    finally:
+        try:
+            if doc is not None:
+                doc.close()
+        except Exception:
+            pass
+
+    cleaned = clean_extracted_text('\n\n'.join(text_chunks))
+    if cleaned:
+        print(f'  - OCR extrajo {len(cleaned)} caracteres.')
+    else:
+        print('  - OCR ejecutado pero no detectó texto util.')
+    return cleaned
+
+
+def clean_extracted_text(text):
+    """Normalize extracted text and remove noisy whitespace artifacts."""
+    if text is None:
+        return ''
+
+    cleaned = str(text)
+    cleaned = cleaned.replace('\r', '\n').replace('\xa0', ' ')
+    cleaned = html_lib.unescape(cleaned)
+    cleaned = re.sub(r'[ \t]+', ' ', cleaned)
+    cleaned = re.sub(r'\n[ \t]+', '\n', cleaned)
+    cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+    cleaned = '\n'.join(line.strip() for line in cleaned.splitlines())
+    cleaned = '\n'.join(line for line in cleaned.splitlines() if line)
+    return cleaned.strip()
+
+
+def is_extracted_text_sufficient(text, min_chars=180):
+    """Heuristic to decide whether extracted selectable text is usable."""
+    normalized = clean_extracted_text(text)
+    if len(normalized) < min_chars:
+        return False
+
+    alpha_count = sum(1 for c in normalized if c.isalpha())
+    return alpha_count >= max(40, int(len(normalized) * 0.2))
+
+
+def extract_observation_text(file_path):
+    """Extract plain text from an observation document (PDF/HTML)."""
+    if not file_path or not os.path.exists(file_path):
+        return ''
+
+    detected_type = detect_document_type_from_file(file_path)
+    if detected_type == 'pdf':
+        return extract_text_from_pdf(file_path)
+    if detected_type == 'html':
+        return extract_text_from_html(file_path)
+
+    # Fallback for unknown extensions.
+    pdf_text = extract_text_from_pdf(file_path)
+    if is_extracted_text_sufficient(pdf_text):
+        return pdf_text
+
+    html_text = extract_text_from_html(file_path)
+    if html_text:
+        return html_text
+
+    return ''
+
+
+def detect_extension_from_bytes(content, default_ext='.html'):
+    """Infer document extension from raw bytes."""
+    if not content:
+        return default_ext
+
+    head = bytes(content[:4096]).lstrip()
+    head_lower = head.lower()
+
+    if head.startswith(b'%PDF-'):
+        return '.pdf'
+    if b'<!doctype html' in head_lower or b'<html' in head_lower or b'<body' in head_lower:
+        return '.html'
+    return default_ext
+
+
+def detect_document_type_from_file(file_path):
+    """Detect whether a local file is PDF or HTML using signature + extension."""
+    if not file_path or not os.path.exists(file_path):
+        return 'unknown'
+
+    try:
+        with open(file_path, 'rb') as f:
+            head = f.read(4096)
+    except Exception:
+        head = b''
+
+    ext = detect_extension_from_bytes(head, default_ext='')
+    if ext == '.pdf':
+        return 'pdf'
+    if ext == '.html':
+        return 'html'
+
+    lower_path = str(file_path).lower()
+    if lower_path.endswith('.pdf'):
+        return 'pdf'
+    if lower_path.endswith('.html') or lower_path.endswith('.htm'):
+        return 'html'
+
+    return 'unknown'
+
+
+def normalize_local_document_path(file_path, expected_type):
+    """Ensure local filename extension matches detected type for downstream tools."""
+    if expected_type not in ('pdf', 'html'):
+        return file_path
+
+    expected_ext = '.pdf' if expected_type == 'pdf' else '.html'
+    if str(file_path).lower().endswith(expected_ext):
+        return file_path
+
+    normalized_path = os.path.splitext(file_path)[0] + expected_ext
+    try:
+        os.replace(file_path, normalized_path)
+        return normalized_path
+    except Exception:
+        return file_path
+
+
+def normalize_direct_statement(text):
+    """Remove meta-style wrappers and keep a direct, concrete statement."""
+    cleaned = clean_extracted_text(text)
+    if not cleaned:
+        return ''
+
+    wrapper_patterns = [
+        r'^(encontr[eé]|encontramos|identifiqu[eé]|determin[eé])\s+que\s+',
+        r'^(el documento (?:indica|señala|menciona|establece))\s+que\s+',
+        r'^(la observaci[oó]n(?:\s+principal)?(?:\s+es)?[:\-]?\s+)',
+        r'^(la respuesta(?:\s+en\s+el\s+ice)?(?:\s+es)?[:\-]?\s+)',
+        r'^(la persona\s+quiere\s+decir\s+que\s+)',
+        r'^(el remitente\s+(?:plantea|señala|indica)\s+que\s+)',
+    ]
+    for pattern in wrapper_patterns:
+        cleaned = re.sub(pattern, '', cleaned, flags=re.IGNORECASE)
+
+    return cleaned.strip(' "\'')
+
+
+def truncate_for_prompt(text, max_chars=1200):
+    """Limit long text fragments before injecting them into prompts."""
+    normalized = clean_extracted_text(text)
+    if len(normalized) <= max_chars:
+        return normalized
+    return normalized[:max_chars].rstrip() + '...'
+
+
+def is_openai_extraction_failure_text(text):
+    """Detect the standard OpenAI fallback phrase for failed observation extraction."""
+    normalized = normalize_text_token(text)
+    return (
+        'no se pudo extraer el contenido del documento de observación' in normalized
+        or 'no se pudo extraer el contenido del documento de observacion' in normalized
+    )
 
 
 def extract_text_from_html(html_path):
@@ -541,14 +999,10 @@ def extract_text_from_html(html_path):
         with open(html_path, 'r', encoding='utf-8', errors='ignore') as f:
             soup = BeautifulSoup(f.read(), 'lxml')
             # Remove script and style elements
-            for script in soup(["script", "style"]):
+            for script in soup(["script", "style", "noscript", "svg"]):
                 script.decompose()
-            text = soup.get_text()
-            # Clean up whitespace
-            lines = (line.strip() for line in text.splitlines())
-            chunks = (phrase.strip() for line in lines for phrase in line.split("  "))
-            text = '\n'.join(chunk for chunk in chunks if chunk)
-            return text
+            text = soup.get_text(separator='\n')
+            return clean_extracted_text(text)
     except Exception as e:
         print(f'  - Error reading HTML {html_path}: {e}')
         return ''
@@ -627,12 +1081,13 @@ def analyze_observation_with_openai(observation_file_path, ice_file_path, observ
     # Use OpenAI to extract observation content, find answer in ICE document, AND
     # independently search all expediente documents for an answer.
     # Both searches are always performed (no fallback — we want both results).
-    # Returns {'content': str,
+    # Returns {'content': str, 'content_summary': str,
     #          'answer_ice': str, 'answer_ice_source': str (URL del ICE o ''),
     #          'answer_expediente': str, 'answer_expediente_source': str (URL del expediente o '')}
     if not OPENAI_API_KEY:
         return {
             'content': 'No se pudo analizar (falta API key de OpenAI)',
+            'content_summary': 'No se pudo analizar (falta API key de OpenAI)',
             'answer_ice': 'No se pudo analizar (falta API key de OpenAI)',
             'answer_ice_source': '',
             'answer_expediente': 'No se pudo analizar (falta API key de OpenAI)',
@@ -647,6 +1102,18 @@ def analyze_observation_with_openai(observation_file_path, ice_file_path, observ
     
     try:
         client = OpenAI(api_key=OPENAI_API_KEY)
+
+        local_observation_text = extract_observation_text(observation_file_path)
+        local_observation_excerpt = truncate_for_prompt(local_observation_text, max_chars=4500) if local_observation_text else ''
+        if local_observation_excerpt:
+            print(f'    - Texto local extraído para apoyo ({len(local_observation_text)} caracteres)')
+            local_observation_context = (
+                '\n\nTexto extraído localmente del documento (incluye OCR si fue necesario). '
+                'Úsalo como referencia adicional, priorizando siempre el archivo adjunto:\n'
+                f'{local_observation_excerpt}\n'
+            )
+        else:
+            local_observation_context = ''
         
         # Upload observation file to OpenAI
         print(f'    - Subiendo archivo de observación a OpenAI...')
@@ -679,14 +1146,22 @@ Debes extraer el contenido principal de las observaciones y encontrar las respue
         
         # Step 1: extract observation content
         observation_prompt = f"""Analiza el documento de observación adjunto y extrae el contenido principal de la observación.
-Resume la observación de manera clara y concisa.
+    Resume la observación de manera clara, concisa y DIRECTA.
+
+    Reglas de estilo obligatorias:
+    - No uses frases meta como "encontré que", "el documento indica que", "la persona quiere decir que".
+    - No expliques tu proceso.
+    - Entrega solo la observación resumida final en una redacción directa.
+    - Puede que haya más de una observacion dentro del documento adjunto, asi que puedes entregar un resumen de cada observación encontrada, pero siempre de forma concreta y directa, sin explicaciones ni introducciones.
 
 Metadatos:
 - Remitente: {observation_metadata.get('sender', 'N/A')}
 - Destinatario: {observation_metadata.get('addressee', 'N/A')}
 - Fecha: {observation_metadata.get('date', 'N/A')}
 
-Extrae y resume la observación principal del documento adjunto (si no puedes extraer el contenido del documento o no es legible, quiero que solamente respondas textualmente "No se pudo extraer el contenido del documento de observación"):"""
+{local_observation_context}
+
+    Extrae y resume la observación (o las observaciones )del documento adjunto (si no puedes extraer el contenido del documento o no es legible, quiero que solamente respondas textualmente "No se pudo extraer el contenido del documento de observación"):"""
         
         message = client.beta.threads.messages.create(
             thread_id=thread_id,
@@ -700,7 +1175,35 @@ Extrae y resume la observación principal del documento adjunto (si no puedes ex
             raise Exception(f"Análisis de observación falló: {run.status}")
         
         messages = client.beta.threads.messages.list(thread_id=thread_id)
-        obs_content = messages.data[0].content[0].text.value.strip()
+        obs_content = normalize_direct_statement(messages.data[0].content[0].text.value.strip())
+        if not obs_content:
+            obs_content = 'No se pudo extraer el contenido del documento de observación'
+
+        if is_openai_extraction_failure_text(obs_content) and local_observation_excerpt:
+            print('    - Reintentando resumen usando texto extraído localmente...')
+            fallback_prompt = f"""No lograste extraer el contenido desde el archivo adjunto.
+Usa el siguiente texto extraído localmente para resumir la observación de forma directa y concreta.
+
+Reglas obligatorias:
+- No uses frases meta como "encontré que" o "el documento indica que".
+- Entrega solo el resumen final.
+
+Texto extraído localmente:
+{local_observation_excerpt}
+
+Si el texto sigue siendo ilegible o insuficiente, responde exactamente:
+No se pudo extraer el contenido del documento de observación"""
+            message = client.beta.threads.messages.create(
+                thread_id=thread_id,
+                role="user",
+                content=fallback_prompt,
+            )
+            run = client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id)
+            if run.status == 'completed':
+                messages = client.beta.threads.messages.list(thread_id=thread_id)
+                fallback_obs_content = normalize_direct_statement(messages.data[0].content[0].text.value.strip())
+                if fallback_obs_content and not is_openai_extraction_failure_text(fallback_obs_content):
+                    obs_content = fallback_obs_content
         
         # ── Step 2: search answer in ICE ─────────────────────────────────────────
         answer_ice = "No existe documento ICE para este proyecto"
@@ -715,7 +1218,12 @@ Observación:
 Busca y extrae la respuesta a esta observación en el documento ICE. No necesariamente está indicado explícitamente,
 así que necesitas analizar el texto viendo si el documento responde a la observación.
 Si no encuentras una respuesta o si el contenido de la observación es "No se pudo extraer el contenido del documento de observación" (importante), indica "No se encontró respuesta específica en el ICE".
-Entrega una respuesta concreta, clara y concisa."""
+Entrega una respuesta concreta, clara y concisa.
+
+Reglas de estilo obligatorias:
+- Responde de forma directa.
+- No uses frases como "encontré que", "se observa que", "el documento indica que".
+- Entrega solo la respuesta final."""
             
             message = client.beta.threads.messages.create(
                 thread_id=thread_id,
@@ -727,7 +1235,7 @@ Entrega una respuesta concreta, clara y concisa."""
             if run.status != 'completed':
                 raise Exception(f"Análisis de ICE falló: {run.status}")
             messages = client.beta.threads.messages.list(thread_id=thread_id)
-            answer_ice = messages.data[0].content[0].text.value.strip()
+            answer_ice = normalize_direct_statement(messages.data[0].content[0].text.value.strip())
             if has_ice_response(answer_ice) == 'Sí':
                 answer_ice_source = str(ice_drive_url).strip() if ice_drive_url else ''
         
@@ -753,6 +1261,8 @@ Entrega una respuesta concreta, clara y concisa."""
                 if not download_file_from_drive(creds, exp_drive_fid, exp_local):
                     print(f'      - Error descargando {exp_name}, saltando...')
                     continue
+                detected_exp_type = detect_document_type_from_file(exp_local)
+                exp_local = normalize_local_document_path(exp_local, detected_exp_type)
                 print(f'      - Subiendo a OpenAI: {exp_name}...')
                 exp_fid = upload_file_to_openai(client, exp_local)
                 try:
@@ -771,7 +1281,12 @@ Observación:
 Busca si este documento responde a la observación. No necesariamente está indicado explícitamente,
 así que analiza el texto viendo si el documento aborda el tema de la observación.
 Si no encuentras una respuesta o si el contenido de la observación es "No se pudo extraer el contenido del documento de observación" (importante), indica "No se encontró respuesta en este documento".
-Entrega una respuesta concreta, clara y concisa."""
+Entrega una respuesta concreta, clara y concisa.
+
+Reglas de estilo obligatorias:
+- Responde de forma directa.
+- No uses frases como "encontré que", "se observa que", "el documento indica que".
+- Entrega solo la respuesta final."""
                 message = client.beta.threads.messages.create(
                     thread_id=thread_id,
                     role="user",
@@ -783,7 +1298,7 @@ Entrega una respuesta concreta, clara y concisa."""
                     print(f'      - Análisis de {exp_name} falló: {run.status}')
                     continue
                 messages = client.beta.threads.messages.list(thread_id=thread_id)
-                exp_answer = messages.data[0].content[0].text.value.strip()
+                exp_answer = normalize_direct_statement(messages.data[0].content[0].text.value.strip())
                 no_answer_phrases = [
                     'no se encontró respuesta en este documento',
                     'no se encontro respuesta en este documento',
@@ -802,6 +1317,7 @@ Entrega una respuesta concreta, clara y concisa."""
         
         return {
             'content': obs_content,
+            'content_summary': obs_content,
             'answer_ice': answer_ice,
             'answer_ice_source': answer_ice_source,
             'answer_expediente': answer_expediente,
@@ -812,6 +1328,7 @@ Entrega una respuesta concreta, clara y concisa."""
         print(f'  - Error en análisis con OpenAI: {e}')
         return {
             'content': f'Error en análisis: {str(e)}',
+            'content_summary': f'Error en análisis: {str(e)}',
             'answer_ice': f'Error en análisis: {str(e)}',
             'answer_ice_source': '',
             'answer_expediente': f'Error en análisis: {str(e)}',
@@ -863,7 +1380,12 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
         for i, pac_obs in enumerate((pac_observations or []), start=1):
             sender = pac_obs.get('sender', '') or '(sin remitente)'
             date = pac_obs.get('date', '') or '(sin fecha)'
-            content_snippet = (pac_obs.get('content', '') or '').strip()
+            content_snippet = (
+                pac_obs.get('content_summary', '')
+                or pac_obs.get('content', '')
+                or ''
+            ).strip()
+            content_snippet = truncate_for_prompt(content_snippet, max_chars=400)
             if content_snippet:
                 pac_summary_lines.append(f'  {i}. Remitente: {sender} | Fecha: {date} | Materia: {content_snippet}...')
             else:
@@ -915,8 +1437,12 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
                 '- sender: quién realizó la observación (nombre de persona u organismo)\n'
                 '- addressee: a quién va dirigida la respuesta (nombre de organismo o autoridad)\n'
                 '- date: fecha de la observación si está disponible en el documento\n'
-                '- content: resumen del contenido/materia de la observación\n'
-                '- answer: resumen de la respuesta dada a esa observación\n\n'
+                '- content: observación redactada en forma DIRECTA, concreta y precisa\n'
+                '- answer: respuesta redactada en forma DIRECTA, concreta y precisa. \n\n'
+                'Reglas de estilo para content y answer:\n'
+                '- No uses frases meta como "encontré que", "se observa que", "la persona quiere decir que", "el documento indica que".\n'
+                '- No expliques el proceso de análisis.\n'
+                '- Entrega únicamente la observación y la respuesta finales, en lenguaje directo. Asegúrate de que tengas la respuesta completa. \n\n'
                 'Responde ÚNICAMENTE con un JSON válido con la siguiente estructura exacta, '
                 'SIN ningún texto antes ni después del JSON:\n'
                 '{"observations": [{"sender": "...", "addressee": "...", "date": "...", '
@@ -969,8 +1495,10 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
                 'addressee': str(obs.get('addressee', '')),
                 'date': str(obs.get('date', '')),
                 'URL_doc': '',
-                'content': str(obs.get('content', '')),
-                'answer_ice': str(obs.get('answer', '')),
+                'content': normalize_direct_statement(str(obs.get('content', ''))),
+                'content_summary': normalize_direct_statement(str(obs.get('content', ''))),
+                'content_source': 'ice_embedded_ai',
+                'answer_ice': normalize_direct_statement(str(obs.get('answer', ''))),
                 'answer_ice_source': 'ICE',
                 'answer_expediente': '',
                 'answer_expediente_source': ''
@@ -1013,6 +1541,9 @@ def download_document(url, save_path, session):
             extension = '.pdf'
         elif 'text/html' in content_type or 'text/plain' in content_type:
             extension = '.html'
+
+        if extension == '.html':
+            extension = detect_extension_from_bytes(response.content, default_ext=extension)
         
         with open(save_path, 'wb') as f:
             f.write(response.content)
@@ -1321,15 +1852,476 @@ def get_expediente_documents(expediente_id, session):
     return result
 
 
+def normalize_backend_date(value, default='1970-01-01'):
+    """Convert common SEIA date formats to YYYY-MM-DD for backend payloads."""
+    if value is None or pd.isna(value):
+        return default
+
+    text = str(value).strip()
+    if not text:
+        return default
+
+    known_formats = [
+        '%d/%m/%Y %H:%M:%S',
+        '%d/%m/%Y',
+        '%Y-%m-%d %H:%M:%S',
+        '%Y-%m-%d',
+    ]
+    for fmt in known_formats:
+        try:
+            return datetime.strptime(text, fmt).strftime('%Y-%m-%d')
+        except Exception:
+            pass
+
+    try:
+        return pd.to_datetime(text, dayfirst=True, errors='raise').strftime('%Y-%m-%d')
+    except Exception:
+        return default
+
+
+def normalize_backend_datetime(value):
+    """Convert common SEIA date formats to ISO datetime for backend observation payloads."""
+    if value is None or pd.isna(value):
+        return datetime.utcnow().isoformat() + 'Z'
+
+    text = str(value).strip()
+    if not text:
+        return datetime.utcnow().isoformat() + 'Z'
+
+    known_formats = [
+        '%d/%m/%Y %H:%M:%S',
+        '%d/%m/%Y',
+        '%Y-%m-%d %H:%M:%S',
+        '%Y-%m-%d',
+    ]
+    for fmt in known_formats:
+        try:
+            parsed = datetime.strptime(text, fmt)
+            return parsed.isoformat() + 'Z'
+        except Exception:
+            pass
+
+    try:
+        return pd.to_datetime(text, dayfirst=True, errors='raise').to_pydatetime().isoformat() + 'Z'
+    except Exception:
+        return datetime.utcnow().isoformat() + 'Z'
+
+
+def safe_int(value):
+    try:
+        if value is None or pd.isna(value):
+            return None
+        as_text = str(value).strip()
+        if not as_text:
+            return None
+        if re.fullmatch(r'\d+\.0+', as_text):
+            as_text = as_text.split('.', 1)[0]
+        return int(as_text)
+    except Exception:
+        return None
+
+
+def chunk_text_for_embeddings(text, chunk_size=1200, chunk_overlap=150):
+    """Split extracted text into overlapping chunks for embeddings."""
+    normalized = clean_extracted_text(text)
+    if not normalized:
+        return []
+
+    chunk_size = max(int(chunk_size or 1200), 200)
+    chunk_overlap = max(int(chunk_overlap or 150), 0)
+    if chunk_overlap >= chunk_size:
+        chunk_overlap = max(0, chunk_size // 4)
+
+    chunks = []
+    start = 0
+    length = len(normalized)
+
+    while start < length:
+        end = min(start + chunk_size, length)
+        if end < length:
+            split_at = normalized.rfind(' ', start, end)
+            if split_at > start + int(chunk_size * 0.6):
+                end = split_at
+
+        chunk_text = normalized[start:end].strip()
+        if chunk_text:
+            chunks.append({
+                'chunk_index': len(chunks),
+                'text': chunk_text,
+                'chunk_strategy': 'char-window-overlap',
+                'start_char': start,
+                'end_char': end,
+            })
+
+        if end >= length:
+            break
+        start = max(0, end - chunk_overlap)
+
+    return chunks
+
+
+def create_embeddings_for_chunks(client, chunks, model='text-embedding-3-small', dimensions=None, batch_size=32):
+    """Create embeddings in batches using OpenAI embeddings API."""
+    if not chunks:
+        return []
+
+    texts = [chunk.get('text', '') for chunk in chunks]
+    vectors = []
+    batch_size = max(int(batch_size or 32), 1)
+
+    for i in range(0, len(texts), batch_size):
+        batch = texts[i:i + batch_size]
+        kwargs = {
+            'model': model,
+            'input': batch,
+            'encoding_format': 'float',
+        }
+        if dimensions:
+            kwargs['dimensions'] = int(dimensions)
+
+        response = client.embeddings.create(**kwargs)
+        ordered = sorted(response.data, key=lambda item: item.index)
+        vectors.extend(item.embedding for item in ordered)
+
+    return vectors
+
+
+def infer_document_extension_from_url(url):
+    lower = str(url or '').lower()
+    if '.pdf' in lower:
+        return '.pdf'
+    if '.htm' in lower:
+        return '.html'
+    return '.html'
+
+
+def collect_embedding_document_candidates(df_proyectos, df_observaciones, df_expediente, doc_types=None):
+    """Build candidate documents (observaciones/ice/expediente) to embed."""
+    selected_types = {str(v).strip().lower() for v in (doc_types or ['observacion', 'ice', 'expediente']) if str(v).strip()}
+    candidates = []
+
+    if 'observacion' in selected_types and isinstance(df_observaciones, pd.DataFrame) and not df_observaciones.empty:
+        for idx, row in df_observaciones.iterrows():
+            case_id = safe_int(row.get('ID Expediente'))
+            download_url = str(row.get('URL documento descarga', '')).strip()
+            original_url = str(row.get('URL documento original', '')).strip()
+            if not case_id or not download_url:
+                continue
+
+            candidates.append({
+                'document_type': 'observacion',
+                'local_ref': f'observacion_{case_id}_{idx}',
+                'project_case_id': case_id,
+                'download_url': download_url,
+                'original_url': original_url,
+                'title': f"Observación {case_id} - {str(row.get('Remitente', '')).strip() or 'sin remitente'}",
+                'submitted_at': normalize_backend_date(row.get('Fecha')),
+                'uploaded_by': str(row.get('Remitente', '')).strip() or 'SEIA Scraper',
+                'recipient': str(row.get('Destinatario', '')).strip(),
+                'issuer': str(row.get('Remitente', '')).strip() or 'SEIA Scraper',
+                'received_at': normalize_backend_datetime(row.get('Fecha')),
+                'folio': str(row.get('Folio', '')).strip(),
+            })
+
+    if 'ice' in selected_types and isinstance(df_proyectos, pd.DataFrame) and not df_proyectos.empty:
+        for idx, row in df_proyectos.iterrows():
+            case_id = safe_int(row.get('ID Expediente'))
+            download_url = str(row.get('URL ICE local', '')).strip()
+            original_url = str(row.get('URL ICE original', '')).strip()
+            if not case_id or not download_url:
+                continue
+
+            candidates.append({
+                'document_type': 'ice',
+                'local_ref': f'ice_{case_id}_{idx}',
+                'project_case_id': case_id,
+                'download_url': download_url,
+                'original_url': original_url,
+                'title': f"ICE {case_id} - {str(row.get('Nombre del Proyecto', '')).strip() or 'sin nombre'}",
+                'submitted_at': normalize_backend_date(row.get('Fecha Presentación Fecha de Ingreso')),
+                'uploaded_by': str(row.get('Titular', '')).strip() or 'SEIA Scraper',
+                'recipient': '',
+                'issuer': str(row.get('Titular', '')).strip() or 'SEIA Scraper',
+                'received_at': normalize_backend_datetime(row.get('Fecha Presentación Fecha de Ingreso')),
+                'folio': '',
+            })
+
+    if 'expediente' in selected_types and isinstance(df_expediente, pd.DataFrame) and not df_expediente.empty:
+        for idx, row in df_expediente.iterrows():
+            case_id = safe_int(row.get('ID Expediente'))
+            download_url = str(row.get('URL documento descarga', '')).strip()
+            original_url = str(row.get('URL Documento', '')).strip()
+            if not case_id or not download_url:
+                continue
+
+            folio = str(row.get('Folio', '')).strip() or str(row.get('N°', '')).strip()
+            candidates.append({
+                'document_type': 'expediente',
+                'local_ref': f'expediente_{case_id}_{idx}',
+                'project_case_id': case_id,
+                'download_url': download_url,
+                'original_url': original_url,
+                'title': f"Expediente {case_id} - Folio {folio or idx}",
+                'submitted_at': normalize_backend_date(row.get('Fecha de generación / Fecha de Of. Partes')),
+                'uploaded_by': str(row.get('Remitido por', '')).strip() or 'SEIA Scraper',
+                'recipient': str(row.get('Destinatario', '')).strip(),
+                'issuer': str(row.get('Remitido por', '')).strip() or 'SEIA Scraper',
+                'received_at': normalize_backend_datetime(row.get('Fecha de generación / Fecha de Of. Partes')),
+                'folio': folio,
+            })
+
+    dedup = {}
+    for item in candidates:
+        storage_key = extract_file_id_from_drive_url(item.get('download_url', '')) or item.get('download_url', '')
+        if not storage_key:
+            continue
+        dedup[storage_key] = item
+
+    return list(dedup.values())
+
+
+def generate_embeddings_backend_json(
+    df_proyectos,
+    df_observaciones,
+    df_expediente,
+    creds,
+    output_path=None,
+    embedding_model='text-embedding-3-small',
+    embedding_dimensions=None,
+    chunk_size=1200,
+    chunk_overlap=150,
+    batch_size=32,
+    doc_types=None,
+    max_documents=None,
+):
+    """
+    Build a backend-ready JSON package:
+    - document create payloads
+    - chunk create payload templates
+    - chunk embedding payload templates
+    - locally computed embedding vectors (OpenAI text-embedding-3-small)
+    """
+    if not OPENAI_API_KEY:
+        print('⚠ No se puede generar embeddings: falta OPENAI_API_KEY')
+        return None
+
+    if creds is None:
+        print('⚠ No se puede generar embeddings: cliente S3 no disponible para descargar documentos')
+        return None
+
+    candidates = collect_embedding_document_candidates(
+        df_proyectos,
+        df_observaciones,
+        df_expediente,
+        doc_types=doc_types,
+    )
+    if not candidates:
+        print('⚠ No hay documentos candidatos para generar embeddings')
+        return None
+
+    if max_documents is not None:
+        try:
+            max_docs = max(1, int(max_documents))
+            candidates = candidates[:max_docs]
+        except Exception:
+            pass
+
+    print(f"\nGenerando embeddings para {len(candidates)} documento(s) con modelo {embedding_model}...")
+
+    client = OpenAI(api_key=OPENAI_API_KEY)
+    temp_dir = 'temp_embedding_docs'
+    os.makedirs(temp_dir, exist_ok=True)
+
+    payload = {
+        'generated_at': datetime.utcnow().isoformat() + 'Z',
+        'embedding_model': embedding_model,
+        'embedding_dimensions': int(embedding_dimensions) if embedding_dimensions else None,
+        'api_endpoints': {
+            'core_root': BACKEND_CORE_API_ROOT,
+            'docs_root': BACKEND_DOCS_API_ROOT,
+            'documents_create': urljoin(BACKEND_DOCS_API_ROOT, 'documents/'),
+            'document_chunks_create': urljoin(BACKEND_DOCS_API_ROOT, 'document-chunks/'),
+            'document_chunk_embeddings_create': urljoin(BACKEND_DOCS_API_ROOT, 'document-chunk-embeddings/'),
+            'observations_create': urljoin(BACKEND_CORE_API_ROOT, 'observations/'),
+        },
+        'posting_order': [
+            '1) POST each documents_create payload and keep returned document_id',
+            '2) POST each chunk payload template replacing document_id placeholder with returned document_id',
+            '3) POST each embedding payload template replacing chunk_id placeholder with returned chunk_id',
+            '4) Optionally use computed_embedding_vector from this file for local validation/debug',
+        ],
+        'documents': [],
+        'summary': {
+            'documents_total': 0,
+            'documents_embedded': 0,
+            'documents_skipped': 0,
+            'chunks_total': 0,
+            'embeddings_total': 0,
+            'errors': [],
+        }
+    }
+
+    try:
+        for idx, candidate in enumerate(candidates, 1):
+            local_ref = candidate.get('local_ref', f'doc_{idx}')
+            download_url = candidate.get('download_url', '')
+            storage_key = extract_file_id_from_drive_url(download_url) or ''
+            extension_guess = infer_document_extension_from_url(download_url)
+            local_tmp_path = os.path.join(temp_dir, f'{local_ref}{extension_guess}')
+
+            payload['summary']['documents_total'] += 1
+            print(f"  [{idx}/{len(candidates)}] Procesando {local_ref}...")
+
+            if not storage_key:
+                payload['summary']['documents_skipped'] += 1
+                payload['summary']['errors'].append(f"{local_ref}: URL de descarga inválida")
+                continue
+
+            if not download_file_from_drive(creds, storage_key, local_tmp_path):
+                payload['summary']['documents_skipped'] += 1
+                payload['summary']['errors'].append(f"{local_ref}: error descargando documento")
+                continue
+
+            try:
+                detected_doc_type = detect_document_type_from_file(local_tmp_path)
+                local_tmp_path = normalize_local_document_path(local_tmp_path, detected_doc_type)
+                extracted_text = extract_observation_text(local_tmp_path)
+            finally:
+                try:
+                    os.remove(local_tmp_path)
+                except Exception:
+                    pass
+
+            if not clean_extracted_text(extracted_text):
+                payload['summary']['documents_skipped'] += 1
+                payload['summary']['errors'].append(f"{local_ref}: sin texto extraíble")
+                continue
+
+            chunks = chunk_text_for_embeddings(
+                extracted_text,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+            )
+            if not chunks:
+                payload['summary']['documents_skipped'] += 1
+                payload['summary']['errors'].append(f"{local_ref}: sin chunks válidos")
+                continue
+
+            try:
+                vectors = create_embeddings_for_chunks(
+                    client,
+                    chunks,
+                    model=embedding_model,
+                    dimensions=embedding_dimensions,
+                    batch_size=batch_size,
+                )
+            except Exception as e:
+                payload['summary']['documents_skipped'] += 1
+                payload['summary']['errors'].append(f"{local_ref}: error creando embeddings ({e})")
+                continue
+
+            if len(vectors) != len(chunks):
+                payload['summary']['documents_skipped'] += 1
+                payload['summary']['errors'].append(
+                    f"{local_ref}: mismatch chunks({len(chunks)}) vs embeddings({len(vectors)})"
+                )
+                continue
+
+            local_filename = f"{local_ref}{os.path.splitext(local_tmp_path)[1] or extension_guess}"
+            document_entry = {
+                'local_document_ref': local_ref,
+                'document_type': candidate.get('document_type', ''),
+                'source_urls': {
+                    'download_url': download_url,
+                    'original_url': candidate.get('original_url', ''),
+                },
+                'documents_create_payload': {
+                    'project_case_id': candidate.get('project_case_id'),
+                    'original_filename': local_filename,
+                    'bucket_key': storage_key,
+                    'title': candidate.get('title', local_ref),
+                    'sea_submitted_at': candidate.get('submitted_at', normalize_backend_date(datetime.utcnow())),
+                    'uploaded_by': candidate.get('uploaded_by', 'SEIA Scraper'),
+                    'recipient': candidate.get('recipient', ''),
+                },
+                'core_observation_create_payload_template': {
+                    'project_case_id': candidate.get('project_case_id'),
+                    'folio': candidate.get('folio', ''),
+                    'issuer': candidate.get('issuer', candidate.get('uploaded_by', 'SEIA Scraper')),
+                    'received_at': candidate.get('received_at', normalize_backend_datetime(datetime.utcnow())),
+                    'recipient': candidate.get('recipient', ''),
+                    'content': truncate_for_prompt(extracted_text, max_chars=8000),
+                    'answer': '',
+                },
+                'chunks': [],
+            }
+
+            for chunk, vector in zip(chunks, vectors):
+                chunk_ref = f"{local_ref}_chunk_{chunk.get('chunk_index', 0)}"
+                document_entry['chunks'].append({
+                    'local_chunk_ref': chunk_ref,
+                    'document_chunk_create_payload_template': {
+                        'document_id': '<SET_WITH_DOCUMENT_CREATE_RESPONSE_ID>',
+                        'chunk_index': chunk.get('chunk_index'),
+                        'text': chunk.get('text', ''),
+                        'chunk_strategy': chunk.get('chunk_strategy', 'char-window-overlap'),
+                        'start_char': chunk.get('start_char'),
+                        'end_char': chunk.get('end_char'),
+                    },
+                    'document_chunk_embedding_create_payload_template': {
+                        'chunk_id': '<SET_WITH_CHUNK_CREATE_RESPONSE_ID>',
+                        'source_text': chunk.get('text', ''),
+                    },
+                    'computed_embedding_vector': vector,
+                    'computed_embedding_meta': {
+                        'model': embedding_model,
+                        'dimensions': len(vector),
+                        'encoding_format': 'float',
+                    }
+                })
+
+            payload['documents'].append(document_entry)
+            payload['summary']['documents_embedded'] += 1
+            payload['summary']['chunks_total'] += len(chunks)
+            payload['summary']['embeddings_total'] += len(chunks)
+    finally:
+        try:
+            os.rmdir(temp_dir)
+        except Exception:
+            pass
+
+    if not output_path:
+        output_path = os.path.join(
+            get_analysis_json_dir(),
+            f'payload_embeddings_backend_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
+        )
+
+    with open(output_path, 'w', encoding='utf-8') as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+
+    print(f'✓ JSON de embeddings backend guardado: {output_path}')
+    print(
+        f"  - Documentos embebidos: {payload['summary']['documents_embedded']}/"
+        f"{payload['summary']['documents_total']}"
+    )
+    print(f"  - Chunks generados: {payload['summary']['chunks_total']}")
+
+    return output_path
+
+
 def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentacion_max=None,
-           skip_analysis=False, incremental=False, filters=None, project_sector='mineria'): # Main scraping function
+           skip_analysis=False, incremental=False, filters=None, project_sector='mineria',
+           generate_embeddings_json=False, embeddings_json_out=None,
+           embedding_model=OPENAI_EMBEDDING_MODEL_DEFAULT, embedding_dimensions=None,
+           embedding_chunk_size=1200, embedding_chunk_overlap=150, embedding_batch_size=32,
+           embedding_doc_types=None, embedding_max_docs=None): # Main scraping function
     session = requests.Session()
     session.headers.update({'User-Agent': 'Mozilla/5.0 (compatible; SEIA-scraper/1.0)'} )
     active_filters = dict(filters or FILTERS)
 
     all_projects = []
     page = 1
-    per_page = 50
+    per_page = 16
     rows_out = []  # Project-level data (one row per project)
     rows_observaciones = []  # Observation documents (one row per document)
     rows_expediente = []  # Expediente documents (one row per document)
@@ -1825,9 +2817,9 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             print(f'Error procesando {proj_url}: {e}')
 
     # Create three DataFrames
-    df_proyectos = pd.DataFrame(rows_out)
-    df_observaciones = pd.DataFrame(rows_observaciones)
-    df_expediente = pd.DataFrame(rows_expediente)
+    df_proyectos = ensure_dataframe_columns(pd.DataFrame(rows_out), PROYECTOS_REQUIRED_COLUMNS)
+    df_observaciones = ensure_dataframe_columns(pd.DataFrame(rows_observaciones), OBSERVACIONES_REQUIRED_COLUMNS)
+    df_expediente = ensure_dataframe_columns(pd.DataFrame(rows_expediente), EXPEDIENTE_REQUIRED_COLUMNS)
     
     print(f'\nDataFrames created:')
     print(f'  - Proyectos: {len(df_proyectos)} rows')
@@ -1904,10 +2896,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     final_temp_path = os.path.join(temp_dir, final_filename) # final file path with extension
 
                     try:
-                        os.rename(temp_path, final_temp_path) # rename temp file to final name with extension
-                    except:
+                        os.replace(temp_path, final_temp_path)
+                    except Exception as rename_error:
+                        print(f'    - Advertencia renombrando temporal: {rename_error}. Se mantiene ruta temporal con extensión lógica.')
                         final_temp_path = temp_path
-                        final_filename = base_filename + '_temp'
 
                     print(f'    - Tipo detectado: {extension[1:].upper()}')
                 
@@ -2018,10 +3010,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         final_temp_path = os.path.join(temp_dir, final_filename)
 
                         try:
-                            os.rename(temp_path, final_temp_path)
-                        except:
+                            os.replace(temp_path, final_temp_path)
+                        except Exception as rename_error:
+                            print(f'    - Advertencia renombrando temporal: {rename_error}. Se mantiene ruta temporal con extensión lógica.')
                             final_temp_path = temp_path
-                            final_filename = base_filename + '_temp'
 
                         print(f'    - Tipo detectado: {extension[1:].upper()}')
                     
@@ -2126,10 +3118,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     final_temp_path = os.path.join(temp_dir, final_filename)
 
                     try:
-                        os.rename(temp_path, final_temp_path)
-                    except:
+                        os.replace(temp_path, final_temp_path)
+                    except Exception as rename_error:
+                        print(f'    - Advertencia renombrando temporal: {rename_error}. Se mantiene ruta temporal con extensión lógica.')
                         final_temp_path = temp_path
-                        final_filename = base_filename + '_temp'
 
                     print(f'    - Tipo detectado: {extension[1:].upper()}')
                 
@@ -2307,7 +3299,24 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
     
     # Analyze observations and ICE documents with OpenAI
     if skip_analysis:
-        print('\n⚠ Análisis con OpenAI omitido (modo --mode scrape)')
+        if generate_embeddings_json:
+            print('\n⚠ Análisis con OpenAI omitido (modo --mode scrape), pero se generará JSON de embeddings.')
+            generate_embeddings_backend_json(
+                df_proyectos,
+                df_observaciones,
+                df_expediente,
+                creds,
+                output_path=embeddings_json_out,
+                embedding_model=embedding_model,
+                embedding_dimensions=embedding_dimensions,
+                chunk_size=embedding_chunk_size,
+                chunk_overlap=embedding_chunk_overlap,
+                batch_size=embedding_batch_size,
+                doc_types=embedding_doc_types,
+                max_documents=embedding_max_docs,
+            )
+        else:
+            print('\n⚠ Análisis con OpenAI omitido (modo --mode scrape)')
         return
     
     if creds and OPENAI_API_KEY and not df_proyectos.empty:
@@ -2389,9 +3398,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             print(f'\n[{proj_idx+1}/{len(df_proyectos)}] Analizando proyecto: {expediente_id}')
             
             # Get observations for this project
-            obs_proyecto = df_observaciones[
-                df_observaciones['ID Expediente'].apply(normalize_project_id) == expediente_id
-            ]
+            obs_proyecto = filter_dataframe_by_expediente_id(df_observaciones, expediente_id)
             
             if obs_proyecto.empty:
                 print(f'  - Sin observaciones en tabla de Participación Ciudadana para este proyecto')
@@ -2410,6 +3417,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         ice_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_ICE.html')
                     
                     if download_file_from_drive(creds, file_id, ice_file_path):
+                        ice_detected_type = detect_document_type_from_file(ice_file_path)
+                        ice_file_path = normalize_local_document_path(ice_file_path, ice_detected_type)
                         file_size = os.path.getsize(ice_file_path)
                         print(f'    ✓ ICE descargado ({file_size} bytes)')
                     else:
@@ -2421,9 +3430,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             # Build list of expediente document refs — downloaded on demand during analysis
             expediente_files_for_analysis = []
             if creds and not df_expediente.empty:
-                exp_proyecto = df_expediente[
-                    df_expediente['ID Expediente'].apply(normalize_project_id) == expediente_id
-                ]
+                exp_proyecto = filter_dataframe_by_expediente_id(df_expediente, expediente_id)
                 if not exp_proyecto.empty:
                     log(f'  - {len(exp_proyecto)} documentos de expediente disponibles para análisis bajo demanda')
                     for exp_i, exp_row in exp_proyecto.iterrows():
@@ -2457,7 +3464,36 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                             f'  - Observación {obs_idx}: ♻ Usando análisis previo '
                             '(sin nueva búsqueda en ICE/Expediente)'
                         )
-                        observations_analysis.append(cached_obs)
+                        cached_obs_copy = dict(cached_obs)
+                        cached_obs_copy.setdefault('content_summary', str(cached_obs_copy.get('content', '')))
+                        cached_obs_copy.setdefault('content_source', 'legacy')
+
+                        extracted_cached_text = ''
+                        cached_file_id = extract_file_id_from_drive_url(obs_url_descarga)
+                        if cached_file_id:
+                            cached_ext = '.pdf' if '.pdf' in str(obs_url_descarga).lower() else '.html'
+                            cached_file_path = os.path.join(
+                                temp_analysis_dir,
+                                f'{expediente_id}_obs_cached_{obs_idx}{cached_ext}'
+                            )
+                            if download_file_from_drive(creds, cached_file_id, cached_file_path):
+                                cached_type = detect_document_type_from_file(cached_file_path)
+                                cached_file_path = normalize_local_document_path(cached_file_path, cached_type)
+                                extracted_cached_text = extract_observation_text(cached_file_path)
+                                try:
+                                    os.remove(cached_file_path)
+                                except Exception:
+                                    pass
+
+                        if extracted_cached_text:
+                            cached_obs_copy['content'] = extracted_cached_text
+                            cached_obs_copy['content_source'] = 'document_text'
+                            print('    - Texto de observación extraído desde documento (reutilizando respuestas previas)')
+                        elif not cached_obs_copy.get('content'):
+                            cached_obs_copy['content'] = 'No se pudo extraer el contenido del documento de observación'
+                            cached_obs_copy['content_source'] = 'no_extraido'
+
+                        observations_analysis.append(cached_obs_copy)
                         analysis_stats['reused'] += 1
                         continue
                 
@@ -2471,6 +3507,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'URL_doc': str(obs.get('URL documento descarga', '')),
                         'URL_doc_original': str(obs.get('URL documento original', '')),
                         'content': 'Documento no descargado',
+                        'content_summary': 'No se pudo analizar (documento no descargado)',
+                        'content_source': 'no_descargado',
                         'answer_ice': 'No se pudo analizar (documento no descargado)',
                         'answer_ice_source': '',
                         'answer_expediente': 'No se pudo analizar (documento no descargado)',
@@ -2488,6 +3526,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'URL_doc': str(obs_url_descarga),
                         'URL_doc_original': str(obs.get('URL documento original', '')),
                         'content': 'Error: No se pudo extraer ID del documento',
+                        'content_summary': 'No se pudo analizar',
+                        'content_source': 'error_id',
                         'answer_ice': 'No se pudo analizar',
                         'answer_ice_source': '',
                         'answer_expediente': 'No se pudo analizar',
@@ -2502,8 +3542,22 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     obs_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_obs_{obs_idx}.html')
                 
                 if download_file_from_drive(creds, file_id, obs_file_path):
+                    detected_doc_type = detect_document_type_from_file(obs_file_path)
+                    obs_file_path = normalize_local_document_path(obs_file_path, detected_doc_type)
                     file_size = os.path.getsize(obs_file_path)
                     print(f'    - Documento descargado ({file_size} bytes)')
+                    if detected_doc_type in ('pdf', 'html'):
+                        print(f'    - Tipo real detectado por firma: {detected_doc_type.upper()}')
+
+                    print('    - Extrayendo texto del documento (PDF/HTML)...')
+                    extracted_text = extract_observation_text(obs_file_path)
+                    if extracted_text:
+                        print(f'      ✓ Texto extraído ({len(extracted_text)} caracteres)')
+                        content_source = 'document_text'
+                    else:
+                        extracted_text = 'No se pudo extraer el contenido del documento de observación'
+                        content_source = 'no_extraido'
+                        print('      ⚠ No se pudo extraer texto del documento')
                     
                     # Analyze with OpenAI using file paths
                     print(f'    - Analizando con OpenAI...')
@@ -2519,6 +3573,12 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         creds=creds, temp_dir=temp_analysis_dir,
                         ice_drive_url=str(ice_url) if ice_url else ''
                     )
+
+                    content_summary = normalize_direct_statement(
+                        analysis.get('content_summary', analysis.get('content', ''))
+                    )
+                    if not content_summary:
+                        content_summary = 'No se pudo extraer el contenido del documento de observación'
                     
                     observations_analysis.append({
                         'sender': str(obs.get('Remitente', '')),
@@ -2526,10 +3586,12 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'date': str(obs.get('Fecha', '')),
                         'URL_doc': str(obs_url_descarga),
                         'URL_doc_original': str(obs.get('URL documento original', '')),
-                        'content': analysis['content'],
-                        'answer_ice': analysis['answer_ice'],
+                        'content': extracted_text,
+                        'content_summary': content_summary,
+                        'content_source': content_source,
+                        'answer_ice': normalize_direct_statement(analysis.get('answer_ice', '')),
                         'answer_ice_source': analysis.get('answer_ice_source', ''),
-                        'answer_expediente': analysis['answer_expediente'],
+                        'answer_expediente': normalize_direct_statement(analysis.get('answer_expediente', '')),
                         'answer_expediente_source': analysis.get('answer_expediente_source', '')
                     })
                     
@@ -2549,6 +3611,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'URL_doc': str(obs_url_descarga),
                         'URL_doc_original': str(obs.get('URL documento original', '')),
                         'content': 'Error al descargar documento',
+                        'content_summary': 'No se pudo analizar',
+                        'content_source': 'error_descarga',
                         'answer_ice': 'No se pudo analizar',
                         'answer_ice_source': '',
                         'answer_expediente': 'No se pudo analizar',
@@ -2811,13 +3875,33 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         except Exception as e:
             print(f'✗ Error subiendo JSON a S3: {e}')
             print(f'  El archivo JSON se guardó localmente: {json_path}')
+
+        if generate_embeddings_json:
+            generate_embeddings_backend_json(
+                df_proyectos,
+                df_observaciones,
+                df_expediente,
+                creds,
+                output_path=embeddings_json_out,
+                embedding_model=embedding_model,
+                embedding_dimensions=embedding_dimensions,
+                chunk_size=embedding_chunk_size,
+                chunk_overlap=embedding_chunk_overlap,
+                batch_size=embedding_batch_size,
+                doc_types=embedding_doc_types,
+                max_documents=embedding_max_docs,
+            )
     
     elif not OPENAI_API_KEY:
         print('\n⚠ No se realizó análisis con OpenAI (falta API key)')
         print('  Crea un archivo .env con: OPENAI_API_KEY=tu_api_key')
 
 
-def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
+def analyze_from_excel(excel_path, incremental=False, project_sector='mineria',
+                       generate_embeddings_json=False, embeddings_json_out=None,
+                       embedding_model=OPENAI_EMBEDDING_MODEL_DEFAULT, embedding_dimensions=None,
+                       embedding_chunk_size=1200, embedding_chunk_overlap=150, embedding_batch_size=32,
+                       embedding_doc_types=None, embedding_max_docs=None):
     """
     Analiza observaciones desde un archivo Excel existente.
     Útil para re-analizar datos ya extraídos sin volver a hacer scraping.
@@ -2882,6 +3966,10 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
             print(f'✗ Error leyendo Excel: {e}')
             return
     
+    df_proyectos = ensure_dataframe_columns(df_proyectos, PROYECTOS_REQUIRED_COLUMNS)
+    df_observaciones = ensure_dataframe_columns(df_observaciones, OBSERVACIONES_REQUIRED_COLUMNS)
+    df_expediente = ensure_dataframe_columns(df_expediente, EXPEDIENTE_REQUIRED_COLUMNS)
+
     json_storage_prefix = build_storage_prefix(project_sector, S3_JSON_DIR)
 
     # Initialize S3 access for document download/upload
@@ -2976,9 +4064,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
         print(f'\n[{proj_idx+1}/{len(df_proyectos)}] Analizando proyecto: {expediente_id}')
         
         # Get observations for this project
-        obs_proyecto = df_observaciones[
-            df_observaciones['ID Expediente'].apply(normalize_project_id) == expediente_id
-        ]
+        obs_proyecto = filter_dataframe_by_expediente_id(df_observaciones, expediente_id)
         
         if obs_proyecto.empty:
             print(f'  - Sin observaciones en tabla de Participación Ciudadana para este proyecto')
@@ -2997,6 +4083,8 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     ice_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_ICE.html')
                 
                 if download_file_from_drive(creds, file_id, ice_file_path):
+                    ice_detected_type = detect_document_type_from_file(ice_file_path)
+                    ice_file_path = normalize_local_document_path(ice_file_path, ice_detected_type)
                     file_size = os.path.getsize(ice_file_path)
                     print(f'    ✓ ICE descargado ({file_size} bytes)')
                 else:
@@ -3008,9 +4096,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
         # Build list of expediente document refs — downloaded on demand during analysis
         expediente_files_for_analysis = []
         if creds and not df_expediente.empty:
-            exp_proyecto = df_expediente[
-                df_expediente['ID Expediente'].apply(normalize_project_id) == expediente_id
-            ]
+            exp_proyecto = filter_dataframe_by_expediente_id(df_expediente, expediente_id)
             if not exp_proyecto.empty:
                 print(f'  - {len(exp_proyecto)} documentos de expediente disponibles para análisis bajo demanda')
                 for exp_i, exp_row in exp_proyecto.iterrows():
@@ -3044,7 +4130,36 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                         f'  - Observación {obs_idx}: ♻ Usando análisis previo '
                         '(sin nueva búsqueda en ICE/Expediente)'
                     )
-                    observations_analysis.append(cached_obs)
+                    cached_obs_copy = dict(cached_obs)
+                    cached_obs_copy.setdefault('content_summary', str(cached_obs_copy.get('content', '')))
+                    cached_obs_copy.setdefault('content_source', 'legacy')
+
+                    extracted_cached_text = ''
+                    cached_file_id = extract_file_id_from_drive_url(obs_url_descarga)
+                    if cached_file_id:
+                        cached_ext = '.pdf' if '.pdf' in str(obs_url_descarga).lower() else '.html'
+                        cached_file_path = os.path.join(
+                            temp_analysis_dir,
+                            f'{expediente_id}_obs_cached_{obs_idx}{cached_ext}'
+                        )
+                        if download_file_from_drive(creds, cached_file_id, cached_file_path):
+                            cached_type = detect_document_type_from_file(cached_file_path)
+                            cached_file_path = normalize_local_document_path(cached_file_path, cached_type)
+                            extracted_cached_text = extract_observation_text(cached_file_path)
+                            try:
+                                os.remove(cached_file_path)
+                            except Exception:
+                                pass
+
+                    if extracted_cached_text:
+                        cached_obs_copy['content'] = extracted_cached_text
+                        cached_obs_copy['content_source'] = 'document_text'
+                        print('    - Texto de observación extraído desde documento (reutilizando respuestas previas)')
+                    elif not cached_obs_copy.get('content'):
+                        cached_obs_copy['content'] = 'No se pudo extraer el contenido del documento de observación'
+                        cached_obs_copy['content_source'] = 'no_extraido'
+
+                    observations_analysis.append(cached_obs_copy)
                     analysis_stats['reused'] += 1
                     continue
             
@@ -3058,6 +4173,8 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     'URL_doc': str(obs.get('URL documento descarga', '')),
                     'URL_doc_original': str(obs.get('URL documento original', '')),
                     'content': 'Documento no descargado',
+                    'content_summary': 'No se pudo analizar (documento no descargado)',
+                    'content_source': 'no_descargado',
                     'answer_ice': 'No se pudo analizar (documento no descargado)',
                     'answer_ice_source': '',
                     'answer_expediente': 'No se pudo analizar (documento no descargado)',
@@ -3075,6 +4192,8 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     'URL_doc': str(obs_url_descarga),
                     'URL_doc_original': str(obs.get('URL documento original', '')),
                     'content': 'Error: No se pudo extraer ID del documento',
+                    'content_summary': 'No se pudo analizar',
+                    'content_source': 'error_id',
                     'answer_ice': 'No se pudo analizar',
                     'answer_ice_source': '',
                     'answer_expediente': 'No se pudo analizar',
@@ -3089,8 +4208,22 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                 obs_file_path = os.path.join(temp_analysis_dir, f'{expediente_id}_obs_{obs_idx}.html')
             
             if download_file_from_drive(creds, file_id, obs_file_path):
+                detected_doc_type = detect_document_type_from_file(obs_file_path)
+                obs_file_path = normalize_local_document_path(obs_file_path, detected_doc_type)
                 file_size = os.path.getsize(obs_file_path)
                 print(f'    - Documento descargado ({file_size} bytes)')
+                if detected_doc_type in ('pdf', 'html'):
+                    print(f'    - Tipo real detectado por firma: {detected_doc_type.upper()}')
+
+                print('    - Extrayendo texto del documento (PDF/HTML)...')
+                extracted_text = extract_observation_text(obs_file_path)
+                if extracted_text:
+                    print(f'      ✓ Texto extraído ({len(extracted_text)} caracteres)')
+                    content_source = 'document_text'
+                else:
+                    extracted_text = 'No se pudo extraer el contenido del documento de observación'
+                    content_source = 'no_extraido'
+                    print('      ⚠ No se pudo extraer texto del documento')
                 
                 # Analyze with OpenAI using file paths
                 print(f'    - Analizando con OpenAI...')
@@ -3106,6 +4239,12 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     creds=creds, temp_dir=temp_analysis_dir,
                     ice_drive_url=str(ice_url)
                 )
+
+                content_summary = normalize_direct_statement(
+                    analysis.get('content_summary', analysis.get('content', ''))
+                )
+                if not content_summary:
+                    content_summary = 'No se pudo extraer el contenido del documento de observación'
                 
                 observations_analysis.append({
                     'sender': str(obs.get('Remitente', '')),
@@ -3113,10 +4252,12 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     'date': str(obs.get('Fecha', '')),
                     'URL_doc': str(obs_url_descarga),
                     'URL_doc_original': str(obs.get('URL documento original', '')),
-                    'content': analysis['content'],
-                    'answer_ice': analysis['answer_ice'],
+                    'content': extracted_text,
+                    'content_summary': content_summary,
+                    'content_source': content_source,
+                    'answer_ice': normalize_direct_statement(analysis.get('answer_ice', '')),
                     'answer_ice_source': analysis.get('answer_ice_source', ''),
-                    'answer_expediente': analysis['answer_expediente'],
+                    'answer_expediente': normalize_direct_statement(analysis.get('answer_expediente', '')),
                     'answer_expediente_source': analysis.get('answer_expediente_source', '')
                 })
                 
@@ -3136,6 +4277,8 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
                     'URL_doc': str(obs_url_descarga),
                     'URL_doc_original': str(obs.get('URL documento original', '')),
                     'content': 'Error al descargar documento',
+                    'content_summary': 'No se pudo analizar',
+                    'content_source': 'error_descarga',
                     'answer_ice': 'No se pudo analizar',
                     'answer_ice_source': '',
                     'answer_expediente': 'No se pudo analizar',
@@ -3397,6 +4540,22 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria'):
             print(f'✗ Error subiendo JSON a S3: {e}')
             print(f'  El archivo JSON se guardó localmente: {json_path}')
 
+    if generate_embeddings_json:
+        generate_embeddings_backend_json(
+            df_proyectos,
+            df_observaciones,
+            df_expediente,
+            creds,
+            output_path=embeddings_json_out,
+            embedding_model=embedding_model,
+            embedding_dimensions=embedding_dimensions,
+            chunk_size=embedding_chunk_size,
+            chunk_overlap=embedding_chunk_overlap,
+            batch_size=embedding_batch_size,
+            doc_types=embedding_doc_types,
+            max_documents=embedding_max_docs,
+        )
+
 
 def main():
     # Initialize logging
@@ -3418,7 +4577,33 @@ def main():
                        help='Sector para filtros y carpeta de S3 (mineria o energia)')
     parser.add_argument('--id-tipoexpediente', default=None,
                        help='Override manual del filtro id_tipoexpediente')
+    parser.add_argument('--generate-embeddings-json', action='store_true',
+                       help='Genera JSON de documentos/chunks/embeddings compatible con backend')
+    parser.add_argument('--embeddings-json-out', default=None,
+                       help='Ruta de salida para JSON de embeddings (opcional)')
+    parser.add_argument('--embedding-model', default=OPENAI_EMBEDDING_MODEL_DEFAULT,
+                       help='Modelo de embeddings OpenAI (default: text-embedding-3-small)')
+    parser.add_argument('--embedding-dimensions', type=int, default=None,
+                       help='Dimensiones de embeddings (opcional)')
+    parser.add_argument('--embedding-chunk-size', type=int, default=1200,
+                       help='Tamaño de chunk de texto para embeddings')
+    parser.add_argument('--embedding-chunk-overlap', type=int, default=150,
+                       help='Overlap entre chunks de texto')
+    parser.add_argument('--embedding-batch-size', type=int, default=32,
+                       help='Tamaño de batch para llamadas de embeddings')
+    parser.add_argument('--embedding-doc-types', default=None,
+                       help='Tipos de documento a incluir: observacion,ice,expediente (separados por coma)')
+    parser.add_argument('--embedding-max-docs', type=int, default=None,
+                       help='Máximo de documentos a procesar para embeddings')
     args = parser.parse_args()
+
+    embedding_doc_types = None
+    if args.embedding_doc_types:
+        embedding_doc_types = [
+            t.strip().lower()
+            for t in args.embedding_doc_types.split(',')
+            if t.strip()
+        ]
     
     try:
         if args.mode == 'scrape':
@@ -3433,7 +4618,16 @@ def main():
             scrape(headless=args.headless, out_xlsx=args.out, max_pages=args.max_pages,
                    presentacion_min=args.presentacion_min, presentacion_max=args.presentacion_max,
                    skip_analysis=True, incremental=args.incremental,
-                   filters=active_filters, project_sector=args.sector)
+                     filters=active_filters, project_sector=args.sector,
+                     generate_embeddings_json=args.generate_embeddings_json,
+                     embeddings_json_out=args.embeddings_json_out,
+                     embedding_model=args.embedding_model,
+                     embedding_dimensions=args.embedding_dimensions,
+                     embedding_chunk_size=args.embedding_chunk_size,
+                     embedding_chunk_overlap=args.embedding_chunk_overlap,
+                     embedding_batch_size=args.embedding_batch_size,
+                     embedding_doc_types=embedding_doc_types,
+                     embedding_max_docs=args.embedding_max_docs)
         
         elif args.mode == 'analyze':
             log('\n=== MODO: Solo análisis con IA ===')
@@ -3445,7 +4639,20 @@ def main():
             if not os.path.exists(args.input_excel):
                 log(f'Error: No se encontró el archivo {args.input_excel}')
                 return
-            analyze_from_excel(args.input_excel, incremental=args.incremental, project_sector=args.sector)
+            analyze_from_excel(
+                args.input_excel,
+                incremental=args.incremental,
+                project_sector=args.sector,
+                generate_embeddings_json=args.generate_embeddings_json,
+                embeddings_json_out=args.embeddings_json_out,
+                embedding_model=args.embedding_model,
+                embedding_dimensions=args.embedding_dimensions,
+                embedding_chunk_size=args.embedding_chunk_size,
+                embedding_chunk_overlap=args.embedding_chunk_overlap,
+                embedding_batch_size=args.embedding_batch_size,
+                embedding_doc_types=embedding_doc_types,
+                embedding_max_docs=args.embedding_max_docs,
+            )
         
         else:  # both
             log('\n=== MODO: Extracción + Análisis completo ===')
@@ -3459,7 +4666,16 @@ def main():
             scrape(headless=args.headless, out_xlsx=args.out, max_pages=args.max_pages,
                    presentacion_min=args.presentacion_min, presentacion_max=args.presentacion_max,
                    skip_analysis=False, incremental=args.incremental,
-                   filters=active_filters, project_sector=args.sector)
+                     filters=active_filters, project_sector=args.sector,
+                     generate_embeddings_json=args.generate_embeddings_json,
+                     embeddings_json_out=args.embeddings_json_out,
+                     embedding_model=args.embedding_model,
+                     embedding_dimensions=args.embedding_dimensions,
+                     embedding_chunk_size=args.embedding_chunk_size,
+                     embedding_chunk_overlap=args.embedding_chunk_overlap,
+                     embedding_batch_size=args.embedding_batch_size,
+                     embedding_doc_types=embedding_doc_types,
+                     embedding_max_docs=args.embedding_max_docs)
     
     finally:
         # Always close logging before exit

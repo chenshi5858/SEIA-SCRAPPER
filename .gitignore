@@ -9,8 +9,11 @@ __pycache__/
 .env
 temp_html_docs/
 temp_ice_docs/
+temp_analysis/
+tessdata/
 *.json
 *.html
 *.md
 *.pickle
 *.xlsx
+sea_backend-main/

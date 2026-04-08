@@ -1,0 +1,4 @@
+=== SEIA Scraper Log - 2026-04-07 20:00:04 ===
+
+📝 Log guardado en: scraper_log_20260407_200004.txt
+

@@ -1,11 +1,45 @@
 import json
 from datetime import datetime
 import os
+import re
+import html as html_lib
 
 def load_json(filepath):
     """Carga el archivo JSON"""
     with open(filepath, 'r', encoding='utf-8') as f:
         return json.load(f)
+
+
+def escape_html(value):
+    return html_lib.escape(str(value) if value is not None else '', quote=True)
+
+
+def escape_html_multiline(value):
+    return escape_html(value).replace('\n', '<br>')
+
+
+def safe_dom_id(value):
+    dom_id = re.sub(r'[^A-Za-z0-9_-]', '_', str(value) if value is not None else '')
+    return dom_id or 'proyecto'
+
+
+def is_valid_external_url(value):
+    raw = str(value if value is not None else '').strip()
+    if not raw:
+        return False
+    if raw.lower() in {'#', 'n/a', 'na', 'none', 'null', 'nan'}:
+        return False
+    return raw.lower().startswith('http://') or raw.lower().startswith('https://')
+
+
+def render_link_button(url_value, label, button_class='link-button', title='Abrir enlace'):
+    safe_label = escape_html(label)
+    raw_url = str(url_value if url_value is not None else '').strip()
+    if is_valid_external_url(raw_url):
+        safe_url = escape_html(raw_url)
+        safe_title = escape_html(title)
+        return f'<a href="{safe_url}" target="_blank" rel="noopener noreferrer" class="{button_class}" title="{safe_title}">{safe_label}</a>'
+    return f'<span class="{button_class} link-button-disabled" title="URL no disponible">{safe_label}</span>'
 
 def generate_html(data, json_filename):
     """Genera el HTML con los datos del JSON"""
@@ -355,6 +389,14 @@ def generate_html(data, json_filename):
         .link-button:hover {{
             background: #764ba2;
         }}
+
+        .link-button-disabled,
+        .link-button-disabled:hover {{
+            background: #9e9e9e;
+            cursor: not-allowed;
+            pointer-events: none;
+            opacity: 0.75;
+        }}
         
         .error-message {{
             background: #ffebee;
@@ -455,31 +497,35 @@ def generate_html(data, json_filename):
     
     # Generar tarjetas de proyectos
     for project in projects:
-        project_id = project.get('id', 'N/A')
-        nombre = project.get('nombre', 'Sin nombre')
-        url = project.get('url', '#')
-        region = project.get('region', 'N/A')
-        comuna = project.get('comuna', 'N/A')
-        tipo_proyecto = project.get('tipo_proyecto', 'N/A')
-        fecha_presentacion = project.get('fecha_presentacion_fecha_ingreso') or project.get('Fecha Presentación Fecha de Ingreso', 'N/A')
-        titular = project.get('titular', 'N/A')
-        estado = project.get('estado', 'N/A')
-        tiene_ice = project.get('tiene_ice', 'No')
-        url_ice = project.get('url_ice', '')
+        project_id_raw = project.get('id', 'N/A')
+        project_id = escape_html(project_id_raw)
+        project_dom_id = safe_dom_id(project_id_raw)
+        nombre = escape_html(project.get('nombre', 'Sin nombre'))
+        url_raw = project.get('url', '#')
+        region = escape_html(project.get('region', 'N/A'))
+        comuna = escape_html(project.get('comuna', 'N/A'))
+        tipo_proyecto = escape_html(project.get('tipo_proyecto', 'N/A'))
+        fecha_presentacion = escape_html(project.get('fecha_presentacion_fecha_ingreso') or project.get('Fecha Presentación Fecha de Ingreso', 'N/A'))
+        titular = escape_html(project.get('titular', 'N/A'))
+        estado_raw = project.get('estado', 'N/A')
+        estado = escape_html(estado_raw)
+        tiene_ice_raw = project.get('tiene_ice', 'No')
+        tiene_ice = escape_html(tiene_ice_raw)
+        url_ice_raw = project.get('url_ice', '')
         observations = project.get('observations', [])
         
-        ice_badge = f'<span class="badge badge-ice-si">ICE: {tiene_ice}</span>' if tiene_ice == 'Sí' else f'<span class="badge badge-ice-no">ICE: {tiene_ice}</span>'
+        ice_badge = f'<span class="badge badge-ice-si">ICE: {tiene_ice}</span>' if str(tiene_ice_raw).strip() == 'Sí' else f'<span class="badge badge-ice-no">ICE: {tiene_ice}</span>'
         
         # Normalizar valor de ICE sin tilde para el filtro
-        ice_data_value = 'si' if tiene_ice == 'Sí' else 'no'
+        ice_data_value = 'si' if str(tiene_ice_raw).strip() == 'Sí' else 'no'
         has_obs_value = 'si' if observations else 'no'
         
         html += f"""
             <div class="project-card" data-ice="{ice_data_value}" data-estado="{estado}" data-has-obs="{has_obs_value}">
-                <div class="project-header" onclick="toggleProject('{project_id}')">
+                <div class="project-header" onclick="toggleProject('{project_dom_id}')">
                     <h2>
                         {nombre}
-                        <span class="toggle-icon" id="icon-{project_id}">▼</span>
+                        <span class="toggle-icon" id="icon-{project_dom_id}">▼</span>
                     </h2>
                     <div class="project-meta">
                         <div><strong>ID:</strong> {project_id}</div>
@@ -491,13 +537,12 @@ def generate_html(data, json_filename):
                         <div>{ice_badge} <span class="badge badge-estado">{estado}</span></div>
                     </div>
                 </div>
-                <div class="project-body" id="project-{project_id}">
+                <div class="project-body" id="project-{project_dom_id}">
                     <div style="margin-bottom: 20px;">
-                        <a href="{url}" target="_blank" class="link-button">🔗 Ver expediente SEIA</a>
+                        {render_link_button(url_raw, '🔗 Ver expediente SEIA')}
 """
         
-        if url_ice:
-            html += f'                        <a href="{url_ice}" target="_blank" class="link-button">📄 Ver documento ICE</a>\n'
+        html += f'                        {render_link_button(url_ice_raw, "📄 Ver documento ICE")}\n'
         
         html += '                    </div>\n'
         
@@ -505,18 +550,22 @@ def generate_html(data, json_filename):
             html += f'                    <h3 style="color: #667eea; margin-bottom: 20px;">📝 Observaciones ({len(observations)})</h3>\n'
             
             for i, obs in enumerate(observations, 1):
-                sender = obs.get('sender', 'Remitente desconocido')
-                addressee = obs.get('addressee', 'N/A')
-                date = obs.get('date', 'N/A')
-                url_doc = obs.get('URL_doc', '#')
-                content = obs.get('content', 'No disponible')
-                answer_ice = obs.get('answer_ice', obs.get('answer', ''))
+                sender = escape_html(obs.get('sender', 'Remitente desconocido'))
+                addressee_raw = obs.get('addressee', 'N/A')
+                addressee = escape_html(addressee_raw)
+                date = escape_html(obs.get('date', 'N/A'))
+                url_doc_raw = obs.get('URL_doc', '')
+                content_raw = str(obs.get('content', 'No disponible'))
+                content = escape_html_multiline(content_raw)
+                answer_ice_raw = str(obs.get('answer_ice', obs.get('answer', '')))
+                answer_ice = escape_html_multiline(answer_ice_raw)
                 answer_ice_source = obs.get('answer_ice_source', '')
-                answer_expediente = obs.get('answer_expediente', '')
-                answer_expediente_source = obs.get('answer_expediente_source', '')
+                answer_expediente_raw = str(obs.get('answer_expediente', ''))
+                answer_expediente = escape_html_multiline(answer_expediente_raw)
+                answer_expediente_source = escape_html(obs.get('answer_expediente_source', ''))
                 
                 # Detectar errores
-                is_error = 'Error' in content or 'Error' in answer_ice or 'failed' in content.lower() or 'failed' in answer_ice.lower()
+                is_error = 'Error' in content_raw or 'Error' in answer_ice_raw or 'failed' in content_raw.lower() or 'failed' in answer_ice_raw.lower()
                 
                 html += f"""
                     <div class="observation">
@@ -526,12 +575,12 @@ def generate_html(data, json_filename):
                                 <div><strong>Remitente:</strong> {sender}</div>
 """
                 
-                if addressee and addressee != 'N/A':
+                if addressee_raw and str(addressee_raw) != 'N/A':
                     html += f'                                <div><strong>Destinatario:</strong> {addressee}</div>\n'
                 
                 html += f"""                                <div><strong>Fecha:</strong> {date}</div>
                             </div>
-                            <a href="{url_doc}" target="_blank" class="link-button">📥 Ver documento</a>
+                            {render_link_button(url_doc_raw, '📥 Ver documento')}
                         </div>
                         
                         <div class="observation-content">
@@ -550,21 +599,21 @@ def generate_html(data, json_filename):
 """
                 
                 if is_error:
-                    html += f'                            <div class="error-message">{answer_ice if answer_ice else "No se encontró respuesta en el ICE"}</div>\n'
+                    html += f'                            <div class="error-message">{answer_ice if answer_ice else "No se encontr&oacute; respuesta en el ICE"}</div>\n'
                 else:
-                    html += f'                            <p>{answer_ice if answer_ice else "No se encontró respuesta en el ICE"}</p>\n'
+                    html += f'                            <p>{answer_ice if answer_ice else "No se encontr&oacute; respuesta en el ICE"}</p>\n'
                 
                 html += """                        </div>
 """
                 
                 # Expediente answer block
-                if answer_expediente_source:
-                    exp_link = f' <a href="{answer_expediente_source}" target="_blank">🔗 Ver documento</a>'
+                if is_valid_external_url(answer_expediente_source):
+                    exp_link = f' <a href="{answer_expediente_source}" target="_blank" rel="noopener noreferrer">🔗 Ver documento</a>'
                 else:
                     exp_link = ''
                 html += f'                        <div class="observation-answer-expediente">\n'
                 html += f'                            <h5>📁 Respuesta Documento Expediente{exp_link}:</h5>\n'
-                exp_text = answer_expediente if answer_expediente else 'No se encontró respuesta en documentos de expediente'
+                exp_text = answer_expediente if answer_expediente else 'No se encontr&oacute; respuesta en documentos de expediente'
                 html += f'                            <p>{exp_text}</p>\n'
                 html += """                        </div>
                     </div>
@@ -671,7 +720,7 @@ def generate_html(data, json_filename):
 
 def main():
     # Configurar ruta del archivo JSON
-    json_path = r'C:/Users/chens/OneDrive/Escritorio/seia_scrapper/SEIA-SCRAPPER/analisis_observaciones_20260308_010558.json'
+    json_path = r'C:/Users/PC Delf/Desktop/seia/SEIA-SCRAPPER/analisis_observaciones_20260407_142424.json'
     
     if not os.path.exists(json_path):
         print(f"Error: No se encontró el archivo {json_path}")

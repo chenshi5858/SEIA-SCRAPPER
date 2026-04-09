@@ -106,6 +106,7 @@ OBSERVACIONES_REQUIRED_COLUMNS = [
     'URL Proyecto',
     'Nombre del Proyecto',
     'Año Presentación',
+    'Folio',
     'Tipo de Remitente',
     'Remitente',
     'Destinatario',
@@ -1614,6 +1615,7 @@ def extract_documents_from_pac_html(html, base=BASE):
     headers = [th.get_text(strip=True).lower() for th in target.select('thead th')]
     # determine indices
     idx_doc = next((i for i, h in enumerate(headers) if 'documento' in h), None)
+    idx_folio = next((i for i, h in enumerate(headers) if 'folio' in h), None)
     idx_rem = next((i for i, h in enumerate(headers) if 'remitido' in h), None)
     idx_dest = next((i for i, h in enumerate(headers) if 'destinado' in h), None)
     idx_fecha = next((i for i, h in enumerate(headers) if 'fecha' in h), None)
@@ -1626,12 +1628,14 @@ def extract_documents_from_pac_html(html, base=BASE):
         if 'observacion' in doc_text.lower() or 'observación' in doc_text.lower():
             doc_link = cols[idx_doc].find('a')
             doc_href = urljoin(base, doc_link['href']) if doc_link and doc_link.get('href') else ''
+            folio = cols[idx_folio].get_text(strip=True) if idx_folio is not None and idx_folio < len(cols) else ''
             remitido = cols[idx_rem].get_text(strip=True) if idx_rem is not None and idx_rem < len(cols) else ''
             destinado = cols[idx_dest].get_text(strip=True) if idx_dest is not None and idx_dest < len(cols) else ''
             fecha = cols[idx_fecha].get_text(strip=True) if idx_fecha is not None and idx_fecha < len(cols) else ''
             result.append({
                 'Documento': doc_text,
                 'DocURL': doc_href,
+                'Folio': folio,
                 'Remitido Por': remitido,
                 'Destinado A': destinado,
                 'Fecha': fecha,
@@ -2657,6 +2661,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         'URL Proyecto': proj_url,
                         'Nombre del Proyecto': nombre,
                         'Año Presentación': anio_present,
+                        'Folio': d.get('Folio',''),
                         'Tipo de Remitente': d.get('Remitido Por',''),
                         'Remitente': d.get('Remitido Por',''),
                         'Destinatario': d.get('Destinado A',''),

@@ -1,0 +1,2137 @@
+=== SEIA Scraper Log - 2026-04-08 23:00:08 ===
+
+📝 Log guardado en: scraper_log_20260408_230008.txt
+
+
+=== MODO: Extracción + Análisis completo ===
+Requesting project list via AJAX endpoint...
+Usando filtros: sector=mineria, id_tipoexpediente=139,700,701,140,702,141-706,703,142,143-704,705
+Got 16 rows from page 1.
+Got 16 rows from page 2.
+Reached max_pages=2, stopping pagination.
+Found 26 unique project links.
+Processing (1/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129171225
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129171225
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129171225...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 64 documentos de expediente
+    ✓ Se extraerán 64 documentos de expediente
+Processing (2/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129177773
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129177773
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129177773...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 51 documentos de expediente
+    ✓ Se extraerán 51 documentos de expediente
+Processing (3/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129362818
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129362818
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2129362818
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente.php?id_expediente=2129362818
+  - ICE not found in any AJAX endpoint, trying main HTML...
+
+  📄 Extrayendo documentos de expediente para 2129362818...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 56 documentos de expediente
+    ✓ Se extraerán 56 documentos de expediente
+Processing (4/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129471762
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129471762
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129471762...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 62 documentos de expediente
+    ✓ Se extraerán 62 documentos de expediente
+Processing (5/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129480500
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129480500
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2129480500
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente.php?id_expediente=2129480500
+  - ICE not found in any AJAX endpoint, trying main HTML...
+
+  📄 Extrayendo documentos de expediente para 2129480500...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 80 documentos de expediente
+    ✓ Se extraerán 80 documentos de expediente
+Processing (6/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129479005
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129479005
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129479005...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 98 documentos de expediente
+    ✓ Se extraerán 98 documentos de expediente
+Processing (7/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129490619
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129490619
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129490619...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 112 documentos de expediente
+    ✓ Se extraerán 112 documentos de expediente
+Processing (8/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129513159
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129513159
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129513159...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 72 documentos de expediente
+    ✓ Se extraerán 72 documentos de expediente
+Processing (9/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129490953
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129490953
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129490953...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 90 documentos de expediente
+    ✓ Se extraerán 90 documentos de expediente
+Processing (10/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129645422
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129645422
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2129645422
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente.php?id_expediente=2129645422
+  - ICE not found in any AJAX endpoint, trying main HTML...
+
+  📄 Extrayendo documentos de expediente para 2129645422...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 23 documentos de expediente
+    ✓ Se extraerán 23 documentos de expediente
+Processing (11/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129655046
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129655046
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2129655046
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente.php?id_expediente=2129655046
+  - ICE not found in any AJAX endpoint, trying main HTML...
+
+  📄 Extrayendo documentos de expediente para 2129655046...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 63 documentos de expediente
+    ✓ Se extraerán 63 documentos de expediente
+Processing (12/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129632088
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129632088
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2129632088
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente.php?id_expediente=2129632088
+  - ICE not found in any AJAX endpoint, trying main HTML...
+
+  📄 Extrayendo documentos de expediente para 2129632088...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 48 documentos de expediente
+    ✓ Se extraerán 48 documentos de expediente
+Processing (13/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129640748
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129640748
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129640748...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 181 documentos de expediente
+    ✓ Se extraerán 181 documentos de expediente
+Processing (14/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129737043
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129737043
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129737043...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 60 documentos de expediente
+    ✓ Se extraerán 60 documentos de expediente
+Processing (15/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129847671
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129847671
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2129847671
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente.php?id_expediente=2129847671
+  - ICE not found in any AJAX endpoint, trying main HTML...
+
+  📄 Extrayendo documentos de expediente para 2129847671...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 40 documentos de expediente
+    ✓ Se extraerán 40 documentos de expediente
+Processing (16/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129883489
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129883489
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129883489...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 74 documentos de expediente
+    ✓ Se extraerán 74 documentos de expediente
+Processing (17/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129900978
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129900978
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2129900978
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente.php?id_expediente=2129900978
+  - ICE not found in any AJAX endpoint, trying main HTML...
+
+  📄 Extrayendo documentos de expediente para 2129900978...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 37 documentos de expediente
+    ✓ Se extraerán 37 documentos de expediente
+Processing (18/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130015058
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130015058
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130015058...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 71 documentos de expediente
+    ✓ Se extraerán 71 documentos de expediente
+Processing (19/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130056928
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130056928
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130056928...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 68 documentos de expediente
+    ✓ Se extraerán 68 documentos de expediente
+Processing (20/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130072738
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130072738
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130072738...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 61 documentos de expediente
+    ✓ Se extraerán 61 documentos de expediente
+Processing (21/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130154656
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130154656
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2130154656
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130154656...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 72 documentos de expediente
+    ✓ Se extraerán 72 documentos de expediente
+Processing (22/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130196670
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130196670
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2130196670
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130196670...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 81 documentos de expediente
+    ✓ Se extraerán 81 documentos de expediente
+Processing (23/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130289251
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130289251
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2130289251
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130289251...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 69 documentos de expediente
+    ✓ Se extraerán 69 documentos de expediente
+Processing (24/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130307900
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130307900
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2130307900
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130307900...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 70 documentos de expediente
+    ✓ Se extraerán 70 documentos de expediente
+Processing (25/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130348352
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130348352
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2130348352
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130348352...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 80 documentos de expediente
+    ✓ Se extraerán 80 documentos de expediente
+Processing (26/26): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2130386304
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2130386304
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_documentos.php?id_expediente=2130386304
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2130386304...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 76 documentos de expediente
+    ✓ Se extraerán 76 documentos de expediente
+
+DataFrames created:
+  - Proyectos: 26 rows
+  - Observaciones: 7 rows
+  - Expediente: 1859 rows
+  - Observaciones: 7 rows
+
+Configurando almacenamiento S3...
+✓ Cliente S3 inicializado (bucket: docs-sea)
+
+Descargando y subiendo 7 documentos HTML...
+  [1/7] Descargando documento... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129640748_obs_0.pdf
+  [2/7] Descargando documento... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129640748_obs_1.pdf
+  [3/7] Descargando documento... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129640748_obs_2.pdf
+  [4/7] Descargando documento... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129640748_obs_3.pdf
+  [5/7] Descargando documento... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129640748_obs_4.pdf
+  [6/7] Descargando documento... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129640748_obs_5.pdf
+  [7/7] Descargando documento... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129640748_obs_6.pdf
+
+✓ Documentos de observaciones subidos exitosamente: 7/7
+
+Descargando y subiendo 19 documentos ICE...
+  [1/19] Descargando ICE 2129171225... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_ICE.html
+  [2/19] Descargando ICE 2129177773... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_ICE.html
+  [3/19] Descargando ICE 2129471762... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_ICE.html
+  [4/19] Descargando ICE 2129479005... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_ICE.html
+  [5/19] Descargando ICE 2129490619... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_ICE.html
+  [6/19] Descargando ICE 2129513159... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_ICE.html
+  [7/19] Descargando ICE 2129490953... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490953_ICE.html
+  [8/19] Descargando ICE 2129640748... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129640748_ICE.pdf
+  [9/19] Descargando ICE 2129737043... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129737043_ICE.html
+  [10/19] Descargando ICE 2129883489... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129883489_ICE.html
+  [11/19] Descargando ICE 2130015058... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130015058_ICE.html
+  [12/19] Descargando ICE 2130056928... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130056928_ICE.html
+  [13/19] Descargando ICE 2130072738... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130072738_ICE.html
+  [14/19] Descargando ICE 2130154656... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130154656_ICE.html
+  [15/19] Descargando ICE 2130196670... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130196670_ICE.html
+  [16/19] Descargando ICE 2130289251... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130289251_ICE.html
+  [17/19] Descargando ICE 2130307900... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130307900_ICE.html
+  [18/19] Descargando ICE 2130348352... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130348352_ICE.html
+  [19/19] Descargando ICE 2130386304... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2130386304_ICE.html
+
+✓ Documentos ICE subidos exitosamente: 19/19
+
+Descargando y subiendo 1859 documentos de expediente...
+  [1/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_1_0.pdf
+  [2/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_2_1.pdf
+  [3/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_3_2.html
+  [4/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_4_3.html
+  [5/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_5_4.html
+  [6/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_6_5.html
+  [7/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_7_6.html
+  [8/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_8_7.html
+  [9/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_9_8.html
+  [10/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_10_9.pdf
+  [11/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_11_10.pdf
+  [12/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_12_11.html
+  [13/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_13_12.html
+  [14/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_14_13.html
+  [15/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_15_14.html
+  [16/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_16_15.html
+  [17/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_17_16.pdf
+  [18/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_18_17.html
+  [19/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_19_18.html
+  [20/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_20_19.html
+  [21/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_21_20.pdf
+  [22/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_22_21.html
+  [23/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_23_22.pdf
+  [24/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_24_23.pdf
+  [25/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_25_24.html
+  [26/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_26_25.pdf
+  [27/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_27_26.pdf
+  [28/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_28_27.html
+  [29/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_29_28.html
+  [30/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_30_29.pdf
+  [31/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_31_30.html
+  [32/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_32_31.html
+  [33/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_33_32.html
+  [34/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_34_33.html
+  [35/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_35_34.pdf
+  [36/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_36_35.pdf
+  [37/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_37_36.html
+  [38/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_38_37.pdf
+  [39/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_39_38.html
+  [40/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_40_39.pdf
+  [41/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_41_40.pdf
+  [42/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_42_41.pdf
+  [43/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_43_42.pdf
+  [44/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_44_43.html
+  [45/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_45_44.pdf
+  [46/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_46_45.html
+  [47/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_47_46.html
+  [48/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_48_47.html
+  [49/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_49_48.pdf
+  [50/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_50_49.pdf
+  [51/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_51_50.html
+  [52/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_52_51.pdf
+  [53/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_53_52.pdf
+  [54/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_54_53.html
+  [55/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_55_54.html
+  [56/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_56_55.html
+  [57/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_57_56.pdf
+  [58/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_58_57.pdf
+  [59/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_59_58.pdf
+  [60/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_60_59.pdf
+  [61/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_61_60.pdf
+  [62/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_62_61.pdf
+  [63/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_63_62.pdf
+  [64/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_64_63.pdf
+  [65/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_1_64.html
+  [66/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_2_65.html
+  [67/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_3_66.html
+  [68/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_4_67.html
+  [69/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_5_68.html
+  [70/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_6_69.html
+  [71/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_7_70.html
+  [72/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_8_71.pdf
+  [73/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_10_72.html
+  [74/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_9_73.pdf
+  [75/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_11_74.html
+  [76/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_12_75.html
+  [77/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_13_76.html
+  [78/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_14_77.pdf
+  [79/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_15_78.pdf
+  [80/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_16_79.html
+  [81/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_17_80.html
+  [82/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_18_81.pdf
+  [83/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_19_82.pdf
+  [84/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_20_83.pdf
+  [85/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_21_84.html
+  [86/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_22_85.pdf
+  [87/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_23_86.pdf
+  [88/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_24_87.html
+  [89/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_25_88.html
+  [90/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_26_89.pdf
+  [91/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_27_90.pdf
+  [92/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_28_91.pdf
+  [93/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_29_92.html
+  [94/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_30_93.html
+  [95/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_31_94.pdf
+  [96/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_32_95.html
+  [97/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_33_96.pdf
+  [98/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_34_97.html
+  [99/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_35_98.html
+  [100/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_36_99.html
+  [101/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_37_100.pdf
+  [102/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_38_101.html
+  [103/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_40_102.pdf
+  [104/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_39_103.html
+  [105/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_41_104.pdf
+  [106/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_42_105.pdf
+  [107/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_43_106.pdf
+  [108/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_44_107.html
+  [109/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_45_108.pdf
+  [110/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_46_109.html
+  [111/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_47_110.pdf
+  [112/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_48_111.pdf
+  [113/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_49_112.pdf
+  [114/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_50_113.pdf
+  [115/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129177773_exp_2014_02_3_51_114.pdf
+  [116/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_1_115.html
+  [117/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_2_116.html
+  [118/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_3_117.html
+  [119/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_4_118.html
+  [120/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_5_119.html
+  [121/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_6_120.html
+  [122/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_7_121.html
+  [123/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_8_122.pdf
+  [124/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_9_123.pdf
+  [125/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_10_124.html
+  [126/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_11_125.pdf
+  [127/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_12_126.html
+  [128/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_13_127.html
+  [129/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_14_128.html
+  [130/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_15_129.html
+  [131/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_16_130.pdf
+  [132/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_17_131.pdf
+  [133/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_18_132.pdf
+  [134/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_19_133.pdf
+  [135/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_20_134.pdf
+  [136/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_21_135.pdf
+  [137/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_22_136.pdf
+  [138/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_23_137.html
+  [139/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_24_138.pdf
+  [140/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_25_139.html
+  [141/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_26_140.pdf
+  [142/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_27_141.html
+  [143/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_28_142.pdf
+  [144/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_29_143.pdf
+  [145/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_30_144.html
+  [146/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_31_145.pdf
+  [147/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_32_146.pdf
+  [148/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_33_147.html
+  [149/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_34_148.pdf
+  [150/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_35_149.html
+  [151/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_36_150.html
+  [152/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_37_151.pdf
+  [153/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_38_152.html
+  [154/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_39_153.html
+  [155/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_40_154.html
+  [156/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_41_155.pdf
+  [157/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_42_156.html
+  [158/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_43_157.pdf
+  [159/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_44_158.html
+  [160/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_45_159.html
+  [161/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_46_160.html
+  [162/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_47_161.html
+  [163/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_48_162.html
+  [164/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_49_163.pdf
+  [165/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_50_164.pdf
+  [166/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_51_165.html
+  [167/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_52_166.html
+  [168/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_53_167.pdf
+  [169/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_54_168.html
+  [170/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_55_169.html
+  [171/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129362818_exp_2014_02_8_56_170.pdf
+  [172/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp__171.pdf
+  [173/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp__172.pdf
+  [174/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_1_173.pdf
+  [175/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_2_174.pdf
+  [176/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_3_175.pdf
+  [177/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_4_176.html
+  [178/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_5_177.html
+  [179/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_6_178.html
+  [180/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_7_179.html
+  [181/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_8_180.pdf
+  [182/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_9_181.pdf
+  [183/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_10_182.html
+  [184/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_11_183.html
+  [185/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_12_184.html
+  [186/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_14_185.html
+  [187/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_13_186.pdf
+  [188/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_15_187.pdf
+  [189/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_16_188.pdf
+  [190/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_17_189.pdf
+  [191/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_18_190.pdf
+  [192/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_19_191.pdf
+  [193/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_21_192.html
+  [194/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_20_193.html
+  [195/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_22_194.html
+  [196/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_23_195.pdf
+  [197/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_24_196.pdf
+  [198/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_25_197.pdf
+  [199/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_26_198.pdf
+  [200/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_27_199.pdf
+  [201/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_28_200.html
+  [202/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_29_201.pdf
+  [203/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_30_202.html
+  [204/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_31_203.pdf
+  [205/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_32_204.html
+  [206/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_33_205.pdf
+  [207/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_34_206.pdf
+  [208/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_35_207.html
+  [209/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_36_208.html
+  [210/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_37_209.pdf
+  [211/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_38_210.html
+  [212/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_39_211.html
+  [213/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_40_212.html
+  [214/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_41_213.html
+  [215/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_42_214.pdf
+  [216/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_43_215.html
+  [217/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_44_216.html
+  [218/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_45_217.html
+  [219/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_46_218.html
+  [220/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_47_219.pdf
+  [221/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_48_220.pdf
+  [222/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_49_221.pdf
+  [223/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_50_222.html
+  [224/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_51_223.html
+  [225/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_52_224.html
+  [226/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_53_225.html
+  [227/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_54_226.html
+  [228/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_55_227.html
+  [229/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_56_228.pdf
+  [230/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_57_229.pdf
+  [231/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_58_230.pdf
+  [232/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_59_231.pdf
+  [233/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129471762_exp_2014_02_11_60_232.pdf
+  [234/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_1_233.html
+  [235/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_2_234.html
+  [236/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_3_235.html
+  [237/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_4_236.html
+  [238/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_5_237.html
+  [239/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_6_238.html
+  [240/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_7_239.html
+  [241/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_8_240.html
+  [242/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_9_241.html
+  [243/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_10_242.html
+  [244/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_11_243.pdf
+  [245/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_12_244.html
+  [246/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_13_245.pdf
+  [247/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_14_246.pdf
+  [248/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_15_247.pdf
+  [249/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_16_248.pdf
+  [250/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_17_249.pdf
+  [251/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_18_250.pdf
+  [252/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_19_251.pdf
+  [253/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_20_252.pdf
+  [254/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_21_253.html
+  [255/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_22_254.pdf
+  [256/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_23_255.html
+  [257/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_24_256.html
+  [258/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_25_257.pdf
+  [259/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_26_258.pdf
+  [260/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_27_259.pdf
+  [261/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_28_260.pdf
+  [262/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_29_261.pdf
+  [263/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_30_262.pdf
+  [264/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_31_263.pdf
+  [265/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_32_264.pdf
+  [266/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_33_265.html
+  [267/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_34_266.pdf
+  [268/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_35_267.pdf
+  [269/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_36_268.pdf
+  [270/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_37_269.pdf
+  [271/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_38_270.pdf
+  [272/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_39_271.pdf
+  [273/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_40_272.pdf
+  [274/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_41_273.pdf
+  [275/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_42_274.html
+  [276/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_43_275.pdf
+  [277/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_44_276.pdf
+  [278/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_45_277.pdf
+  [279/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_46_278.pdf
+  [280/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_48_279.html
+  [281/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_47_280.pdf
+  [282/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_49_281.html
+  [283/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_50_282.pdf
+  [284/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_51_283.pdf
+  [285/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_52_284.pdf
+  [286/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_53_285.pdf
+  [287/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_54_286.pdf
+  [288/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_55_287.pdf
+  [289/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_56_288.pdf
+  [290/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_58_289.pdf
+  [291/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_57_290.pdf
+  [292/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_59_291.pdf
+  [293/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_60_292.pdf
+  [294/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_61_293.pdf
+  [295/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_62_294.pdf
+  [296/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_63_295.pdf
+  [297/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_64_296.pdf
+  [298/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_65_297.pdf
+  [299/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_66_298.pdf
+  [300/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_67_299.pdf
+  [301/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_68_300.pdf
+  [302/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_69_301.pdf
+  [303/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_70_302.pdf
+  [304/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_71_303.pdf
+  [305/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_72_304.pdf
+  [306/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_73_305.pdf
+  [307/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_74_306.pdf
+  [308/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_75_307.pdf
+  [309/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_76_308.pdf
+  [310/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_77_309.pdf
+  [311/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_78_310.pdf
+  [312/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_79_311.pdf
+  [313/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129480500_exp_2014_03_13_80_312.pdf
+  [314/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_1_313.pdf
+  [315/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_2_314.html
+  [316/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_3_315.html
+  [317/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_4_316.html
+  [318/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_5_317.html
+  [319/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_6_318.html
+  [320/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_7_319.html
+  [321/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_8_320.html
+  [322/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_9_321.html
+  [323/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_10_322.html
+  [324/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_11_323.pdf
+  [325/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_12_324.html
+  [326/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_13_325.html
+  [327/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_14_326.html
+  [328/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_15_327.pdf
+  [329/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_16_328.pdf
+  [330/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_17_329.pdf
+  [331/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_18_330.html
+  [332/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_19_331.html
+  [333/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_20_332.html
+  [334/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_21_333.html
+  [335/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_22_334.html
+  [336/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_23_335.html
+  [337/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_24_336.pdf
+  [338/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_26_337.pdf
+  [339/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_25_338.pdf
+  [340/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_27_339.html
+  [341/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_28_340.pdf
+  [342/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_29_341.pdf
+  [343/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_30_342.pdf
+  [344/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_31_343.pdf
+  [345/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_32_344.pdf
+  [346/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_33_345.pdf
+  [347/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_34_346.pdf
+  [348/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_35_347.html
+  [349/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_36_348.html
+  [350/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_37_349.pdf
+  [351/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_38_350.html
+  [352/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_39_351.pdf
+  [353/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_40_352.html
+  [354/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_41_353.html
+  [355/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_42_354.html
+  [356/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_43_355.html
+  [357/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_44_356.html
+  [358/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_45_357.html
+  [359/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_46_358.pdf
+  [360/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_47_359.pdf
+  [361/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_48_360.pdf
+  [362/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_49_361.html
+  [363/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_50_362.html
+  [364/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_51_363.pdf
+  [365/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_52_364.pdf
+  [366/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_53_365.html
+  [367/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_54_366.html
+  [368/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_55_367.html
+  [369/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_57_368.html
+  [370/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_56_369.html
+  [371/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_58_370.html
+  [372/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_59_371.pdf
+  [373/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_60_372.html
+  [374/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_61_373.html
+  [375/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_62_374.pdf
+  [376/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_63_375.pdf
+  [377/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_64_376.pdf
+  [378/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_65_377.pdf
+  [379/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_66_378.html
+  [380/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_67_379.html
+  [381/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_68_380.html
+  [382/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_69_381.html
+  [383/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_70_382.pdf
+  [384/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_71_383.pdf
+  [385/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_72_384.pdf
+  [386/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_73_385.html
+  [387/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_74_386.pdf
+  [388/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_75_387.html
+  [389/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_76_388.html
+  [390/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_77_389.html
+  [391/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_78_390.html
+  [392/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_79_391.html
+  [393/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_80_392.html
+  [394/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_81_393.pdf
+  [395/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_82_394.pdf
+  [396/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_83_395.html
+  [397/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_84_396.html
+  [398/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_85_397.html
+  [399/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_86_398.pdf
+  [400/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_87_399.html
+  [401/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_88_400.html
+  [402/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_89_401.html
+  [403/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_90_402.html
+  [404/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_91_403.pdf
+  [405/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_92_404.pdf
+  [406/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_93_405.pdf
+  [407/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_94_406.html
+  [408/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_95_407.pdf
+  [409/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_96_408.pdf
+  [410/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_97_409.pdf
+  [411/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129479005_exp_2014_01_4_98_410.html
+  [412/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp__411.pdf
+  [413/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_1_412.html
+  [414/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_2_413.html
+  [415/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_3_414.pdf
+  [416/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_4_415.html
+  [417/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_5_416.html
+  [418/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_6_417.html
+  [419/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_7_418.html
+  [420/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_8_419.html
+  [421/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_9_420.html
+  [422/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_10_421.html
+  [423/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_11_422.html
+  [424/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_12_423.html
+  [425/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_13_424.html
+  [426/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_14_425.pdf
+  [427/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_15_426.pdf
+  [428/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_16_427.pdf
+  [429/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_17_428.pdf
+  [430/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_18_429.pdf
+  [431/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_19_430.pdf
+  [432/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_20_431.html
+  [433/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_21_432.pdf
+  [434/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_22_433.pdf
+  [435/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_23_434.pdf
+  [436/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_24_435.html
+  [437/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_25_436.html
+  [438/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_26_437.pdf
+  [439/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_27_438.pdf
+  [440/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_28_439.pdf
+  [441/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_29_440.pdf
+  [442/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_30_441.pdf
+  [443/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_31_442.pdf
+  [444/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_32_443.pdf
+  [445/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_33_444.pdf
+  [446/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_34_445.pdf
+  [447/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_35_446.pdf
+  [448/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_36_447.html
+  [449/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_37_448.html
+  [450/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_38_449.html
+  [451/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_39_450.html
+  [452/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_40_451.pdf
+  [453/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_41_452.html
+  [454/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_42_453.html
+  [455/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_43_454.html
+  [456/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_44_455.html
+  [457/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_45_456.html
+  [458/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_46_457.pdf
+  [459/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_47_458.html
+  [460/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_48_459.pdf
+  [461/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_49_460.pdf
+  [462/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_50_461.pdf
+  [463/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_51_462.html
+  [464/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_52_463.html
+  [465/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_53_464.pdf
+  [466/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_54_465.pdf
+  [467/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_55_466.pdf
+  [468/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_56_467.pdf
+  [469/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_57_468.html
+  [470/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_58_469.html
+  [471/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_59_470.pdf
+  [472/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_60_471.html
+  [473/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_61_472.html
+  [474/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_62_473.html
+  [475/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_63_474.html
+  [476/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_64_475.html
+  [477/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_65_476.html
+  [478/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_66_477.html
+  [479/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_67_478.html
+  [480/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_68_479.html
+  [481/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_69_480.html
+  [482/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_70_481.html
+  [483/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_71_482.html
+  [484/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_72_483.pdf
+  [485/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_73_484.pdf
+  [486/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_74_485.html
+  [487/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_75_486.html
+  [488/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_76_487.html
+  [489/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_77_488.html
+  [490/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_78_489.html
+  [491/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_79_490.html
+  [492/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_80_491.html
+  [493/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_81_492.html
+  [494/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_82_493.html
+  [495/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_83_494.html
+  [496/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_84_495.html
+  [497/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_85_496.pdf
+  [498/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_86_497.html
+  [499/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_87_498.html
+  [500/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_88_499.pdf
+  [501/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_89_500.html
+  [502/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_90_501.pdf
+  [503/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_91_502.html
+  [504/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_92_503.pdf
+  [505/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_93_504.pdf
+  [506/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_94_505.pdf
+  [507/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_95_506.pdf
+  [508/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_96_507.html
+  [509/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_98_508.pdf
+  [510/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_97_509.pdf
+  [511/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_99_510.pdf
+  [512/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_100_511.pdf
+  [513/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_101_512.pdf
+  [514/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_102_513.pdf
+  [515/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_103_514.pdf
+  [516/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_104_515.html
+  [517/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_105_516.pdf
+  [518/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_106_517.html
+  [519/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_107_518.html
+  [520/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_108_519.html
+  [521/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_109_520.html
+  [522/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_110_521.pdf
+  [523/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129490619_exp_2014_03_17_111_522.pdf
+  [524/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp__523.pdf
+  [525/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_1_524.html
+  [526/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_2_525.html
+  [527/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_3_526.html
+  [528/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_4_527.html
+  [529/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_5_528.pdf
+  [530/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_6_529.pdf
+  [531/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_7_530.html
+  [532/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_8_531.html
+  [533/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_9_532.html
+  [534/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_10_533.pdf
+  [535/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_11_534.html
+  [536/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_12_535.pdf
+  [537/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_13_536.pdf
+  [538/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_14_537.html
+  [539/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_16_538.html
+  [540/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_15_539.pdf
+  [541/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_17_540.pdf
+  [542/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_18_541.pdf
+  [543/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_19_542.pdf
+  [544/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_20_543.pdf
+  [545/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_21_544.pdf
+  [546/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_22_545.pdf
+  [547/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_23_546.pdf
+  [548/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_24_547.pdf
+  [549/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_25_548.html
+  [550/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_26_549.pdf
+  [551/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_27_550.pdf
+  [552/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_28_551.pdf
+  [553/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_29_552.pdf
+  [554/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_30_553.html
+  [555/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_31_554.pdf
+  [556/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_32_555.html
+  [557/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_33_556.pdf
+  [558/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_34_557.pdf
+  [559/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_35_558.html
+  [560/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_36_559.html
+  [561/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_37_560.pdf
+  [562/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_38_561.html
+  [563/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_39_562.html
+  [564/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_40_563.html
+  [565/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_41_564.html
+  [566/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_42_565.pdf
+  [567/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_43_566.html
+  [568/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_44_567.html
+  [569/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_45_568.html
+  [570/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_46_569.pdf
+  [571/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_47_570.pdf
+  [572/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_48_571.html
+  [573/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_49_572.html
+  [574/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_50_573.html
+  [575/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_51_574.html
+  [576/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_52_575.pdf
+  [577/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_53_576.pdf
+  [578/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_54_577.html
+  [579/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_55_578.html
+  [580/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_56_579.pdf
+  [581/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_57_580.html
+  [582/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_58_581.html
+  [583/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_59_582.html
+  [584/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_60_583.html
+  [585/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_61_584.pdf
+  [586/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_62_585.pdf
+  [587/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_63_586.pdf
+  [588/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_64_587.pdf
+  [589/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_65_588.pdf
+  [590/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129513159_exp_2014_02_14_66_589.pdf
+  [591/1859] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+
+=== Log finalizado - 2026-04-08 23:12:26 ===

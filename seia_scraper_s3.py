@@ -7,6 +7,7 @@ import json
 import io
 import shutil
 import html as html_lib
+import unicodedata
 
 import requests
 import pandas as pd
@@ -33,6 +34,7 @@ from dotenv import load_dotenv
 
 BASE = "https://seia.sea.gob.cl"
 AJAX_SEARCH = urljoin(BASE, "/busqueda/buscarProyectoResumenAction.php")
+TIPOLOGIA_OPTIONS_URL = urljoin(BASE, "/busqueda/buscarProyecto.php")
 
 # Load environment variables
 load_dotenv()
@@ -97,9 +99,193 @@ PROYECTOS_REQUIRED_COLUMNS = [
     'ID Expediente',
     'URL Proyecto (Participación ciudadana)',
     'Nombre del Proyecto',
+    'Regulación',
     'URL ICE local',
     'Posee Observaciones',
 ]
+
+REGULATION_SORT_ORDER = {
+    'DS95': 1,
+    'DS40': 2,
+    'DS17': 3,
+}
+
+
+def normalize_typology_text(value):
+    """Normalize tipology text for robust matching (case/accents/whitespace)."""
+    if value is None or pd.isna(value):
+        return ''
+
+    text = str(value).strip().lower()
+    if not text:
+        return ''
+
+    text = unicodedata.normalize('NFKD', text)
+    text = ''.join(ch for ch in text if not unicodedata.combining(ch))
+    text = re.sub(r'\s+', ' ', text)
+    return text.strip()
+
+
+def parse_selected_tipologia_codes(filter_value):
+    """Split selected id_tipoexpediente filter into group strings and atomic codes."""
+    selected_groups = set()
+    selected_codes = set()
+
+    for token in str(filter_value or '').split(','):
+        group = str(token or '').strip()
+        if not group:
+            continue
+        selected_groups.add(group)
+        for code in group.split('-'):
+            code = str(code or '').strip()
+            if code:
+                selected_codes.add(code)
+
+    return selected_groups, selected_codes
+
+
+def parse_tipologia_option(option_tag):
+    """Parse one <option> into DS/tipología entries, preserving value-code alignment."""
+    label = option_tag.get_text(' ', strip=True)
+    option_value = str(option_tag.get('value', '')).strip()
+    if not label:
+        return []
+
+    prefix, sep, description = label.partition(')')
+    if not sep:
+        return []
+
+    description = str(description or '').strip()
+    description_norm = normalize_typology_text(description)
+
+    value_codes = [part.strip() for part in option_value.split('-') if str(part).strip()]
+    segments = [segment.strip() for segment in prefix.split('/') if segment.strip()]
+
+    pairs = []
+    for segment in segments:
+        match = re.search(r'(?i)\b(DS\d+)\s*-\s*([a-zñ0-9\.]+)\s*$', segment)
+        if not match:
+            continue
+        regulation = match.group(1).upper()
+        tipologia = normalize_typology_text(match.group(2))
+        pairs.append((regulation, tipologia))
+
+    entries = []
+    for idx, (regulation, tipologia) in enumerate(pairs):
+        code = value_codes[idx] if idx < len(value_codes) else ''
+        entries.append({
+            'regulacion': regulation,
+            'tipologia': tipologia,
+            'descripcion_norm': description_norm,
+            'codigo': code,
+        })
+
+    return entries
+
+
+def fetch_tipologia_regulation_lookup(session):
+    """Build a lookup: tipología -> candidate regulations from SEIA option list."""
+    lookup = {}
+
+    try:
+        response = session.get(TIPOLOGIA_OPTIONS_URL, timeout=30)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, 'lxml')
+
+        select = soup.find('select', id='projectType')
+        if not select:
+            select = soup.find('select', attrs={'name': 'id_tipoexpediente[]'})
+
+        if not select:
+            log('  ⚠ No se encontró selector de tipologías para mapear regulación.')
+            return lookup
+
+        total_entries = 0
+        for option in select.find_all('option'):
+            for entry in parse_tipologia_option(option):
+                tipologia = entry.get('tipologia', '')
+                if not tipologia:
+                    continue
+
+                bucket = lookup.setdefault(tipologia, [])
+                duplicate = any(
+                    existing.get('regulacion') == entry.get('regulacion')
+                    and existing.get('descripcion_norm') == entry.get('descripcion_norm')
+                    and existing.get('codigo') == entry.get('codigo')
+                    for existing in bucket
+                )
+                if duplicate:
+                    continue
+
+                bucket.append(entry)
+                total_entries += 1
+
+        log(f'  ✓ Mapeo tipología-regulación cargado: {total_entries} entradas')
+    except Exception as e:
+        log(f'  ⚠ No se pudo cargar mapeo tipología-regulación: {e}')
+
+    return lookup
+
+
+def order_regulations(regulations):
+    """Deduplicate and return regulations ordered by known DS priority."""
+    unique = []
+    for regulation in regulations:
+        reg = str(regulation or '').strip().upper()
+        if reg and reg not in unique:
+            unique.append(reg)
+
+    return sorted(unique, key=lambda reg: (REGULATION_SORT_ORDER.get(reg, 99), reg))
+
+
+def resolve_project_regulation(tipo_proyecto, descripcion_tipologia, lookup, selected_filter_value=''):
+    """Resolve regulation (DSxx) from tipology code + description + selected filter codes."""
+    tipologia = normalize_typology_text(tipo_proyecto)
+    if not tipologia or not isinstance(lookup, dict):
+        return ''
+
+    candidates = list(lookup.get(tipologia, []))
+    if not candidates:
+        return ''
+
+    _, selected_codes = parse_selected_tipologia_codes(selected_filter_value)
+    if selected_codes:
+        filtered_by_code = [
+            candidate
+            for candidate in candidates
+            if candidate.get('codigo') and candidate.get('codigo') in selected_codes
+        ]
+        if filtered_by_code:
+            candidates = filtered_by_code
+
+    description_norm = normalize_typology_text(descripcion_tipologia)
+    if description_norm:
+        exact = [
+            candidate for candidate in candidates
+            if candidate.get('descripcion_norm') == description_norm
+        ]
+        if exact:
+            candidates = exact
+        else:
+            partial = [
+                candidate
+                for candidate in candidates
+                if candidate.get('descripcion_norm')
+                and (
+                    description_norm in candidate.get('descripcion_norm')
+                    or candidate.get('descripcion_norm') in description_norm
+                )
+            ]
+            if partial:
+                candidates = partial
+
+    resolved = order_regulations(candidate.get('regulacion', '') for candidate in candidates)
+    if not resolved:
+        return ''
+
+    if len(resolved) == 1:
+        return resolved[0]
+    return '/'.join(resolved)
 
 OBSERVACIONES_REQUIRED_COLUMNS = [
     'ID Expediente',
@@ -122,6 +308,7 @@ EXPEDIENTE_REQUIRED_COLUMNS = [
     'Año Presentación',
     'N°',
     'Folio',
+    'Nombre del documento',
     'Remitido por',
     'Destinatario',
     'Fecha de generación / Fecha de Of. Partes',
@@ -1740,7 +1927,7 @@ def get_expediente_documents(expediente_id, session):
     Intenta múltiples endpoints porque SEIA usa diferentes URLs para proyectos nuevos vs antiguos.
     
     Retorna lista de diccionarios con:
-    - N°, Folio, Remitido por, Destinatario, Fecha, URL Documento
+    - N°, Folio, Nombre del documento, Remitido por, Destinatario, Fecha, URL Documento
     """
     result = []
     
@@ -1831,10 +2018,14 @@ def get_expediente_documents(expediente_id, session):
             
             # Extraer URL del documento (puede estar en un link dentro de la celda)
             doc_url = ''
+            doc_name = ''
             if idx_documento is not None and idx_documento < len(cols):
                 doc_link = cols[idx_documento].find('a', href=True)
                 if doc_link:
                     doc_url = urljoin('https://seia.sea.gob.cl/', doc_link['href'])
+                    doc_name = doc_link.get_text(' ', strip=True)
+                else:
+                    doc_name = cols[idx_documento].get_text(' ', strip=True)
             
             # Agregar TODAS las filas, incluso si tienen campos vacíos
             # Solo verificar que haya al menos una URL de documento
@@ -1842,6 +2033,7 @@ def get_expediente_documents(expediente_id, session):
                 result.append({
                     'N°': numero,
                     'Folio': folio,
+                    'Nombre del documento': doc_name,
                     'Remitido por': remitido,
                     'Destinatario': destinatario,
                     'Fecha': fecha,
@@ -2059,13 +2251,14 @@ def collect_embedding_document_candidates(df_proyectos, df_observaciones, df_exp
                 continue
 
             folio = str(row.get('Folio', '')).strip() or str(row.get('N°', '')).strip()
+            document_name = str(row.get('Nombre del documento', '')).strip()
             candidates.append({
                 'document_type': 'expediente',
                 'local_ref': f'expediente_{case_id}_{idx}',
                 'project_case_id': case_id,
                 'download_url': download_url,
                 'original_url': original_url,
-                'title': f"Expediente {case_id} - Folio {folio or idx}",
+                'title': document_name or f"Expediente {case_id} - Folio {folio or idx}",
                 'submitted_at': normalize_backend_date(row.get('Fecha de generación / Fecha de Of. Partes')),
                 'uploaded_by': str(row.get('Remitido por', '')).strip() or 'SEIA Scraper',
                 'recipient': str(row.get('Destinatario', '')).strip(),
@@ -2325,7 +2518,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
 
     all_projects = []
     page = 1
-    per_page = 16
+    per_page = 16 #50 original
     rows_out = []  # Project-level data (one row per project)
     rows_observaciones = []  # Observation documents (one row per document)
     rows_expediente = []  # Expediente documents (one row per document)
@@ -2450,6 +2643,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
     print(f'Found {len(projects)} unique project links.')
 
     rows_out = [] # list to store output rows
+    print('Cargando mapeo de tipologías para resolver regulación...')
+    tipologia_regulation_lookup = fetch_tipologia_regulation_lookup(session)
     fecha_info = datetime.now().strftime('%d/%m/%Y %H:%M:%S') # current timestamp to record when data was fetched
     for idx, proj_item in enumerate(projects, 1):
         proj_url = proj_item.get('url')
@@ -2478,6 +2673,13 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 region = meta.get('REGION_NOMBRE') or ''
                 comuna = meta.get('COMUNA_NOMBRE') or ''
                 tipo_proy = meta.get('TIPO_PROYECTO') or ''
+                descripcion_tipologia = meta.get('DESCRIPCION_TIPOLOGIA') or ''
+                regulacion = resolve_project_regulation(
+                    tipo_proy,
+                    descripcion_tipologia,
+                    tipologia_regulation_lookup,
+                    active_filters.get('id_tipoexpediente', ''),
+                )
                 razon_ingreso = meta.get('RAZON_INGRESO') or ''
                 titular = meta.get('TITULAR') or ''
                 inversion = meta.get('INVERSION_MM_FORMAT') or meta.get('INVERSION_MM') or ''
@@ -2500,6 +2702,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     'Región': region,
                     'Comuna': comuna,
                     'Tipo de Proyecto': tipo_proy,
+                    'Regulación': regulacion,
                     'Razón de Ingreso': razon_ingreso,
                     'Titular': titular,
                     'Inversión (MMU$)': inversion,
@@ -2579,6 +2782,13 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 region = meta.get('REGION_NOMBRE') or ''
                 comuna = meta.get('COMUNA_NOMBRE') or ''
                 tipo_proy = meta.get('TIPO_PROYECTO') or ''
+                descripcion_tipologia = meta.get('DESCRIPCION_TIPOLOGIA') or ''
+                regulacion = resolve_project_regulation(
+                    tipo_proy,
+                    descripcion_tipologia,
+                    tipologia_regulation_lookup,
+                    active_filters.get('id_tipoexpediente', ''),
+                )
                 razon_ingreso = meta.get('RAZON_INGRESO') or ''
                 titular = meta.get('TITULAR') or ''
                 inversion = meta.get('INVERSION_MM_FORMAT') or meta.get('INVERSION_MM') or ''
@@ -2603,6 +2813,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     'Región': region,
                     'Comuna': comuna,
                     'Tipo de Proyecto': tipo_proy,
+                    'Regulación': regulacion,
                     'Razón de Ingreso': razon_ingreso,
                     'Titular': titular,
                     'Inversión (MMU$)': inversion,
@@ -2712,6 +2923,13 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 region = meta.get('REGION_NOMBRE') or ''
                 comuna = meta.get('COMUNA_NOMBRE') or ''
                 tipo_proy = meta.get('TIPO_PROYECTO') or ''
+                descripcion_tipologia = meta.get('DESCRIPCION_TIPOLOGIA') or ''
+                regulacion = resolve_project_regulation(
+                    tipo_proy,
+                    descripcion_tipologia,
+                    tipologia_regulation_lookup,
+                    active_filters.get('id_tipoexpediente', ''),
+                )
                 razon_ingreso = meta.get('RAZON_INGRESO') or ''
                 titular = meta.get('TITULAR') or ''
                 inversion = meta.get('INVERSION_MM_FORMAT') or meta.get('INVERSION_MM') or ''
@@ -2734,6 +2952,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     'Región': region,
                     'Comuna': comuna,
                     'Tipo de Proyecto': tipo_proy,
+                    'Regulación': regulacion,
                     'Razón de Ingreso': razon_ingreso,
                     'Titular': titular,
                     'Inversión (MMU$)': inversion,
@@ -2771,6 +2990,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                             'Año Presentación': anio_present,
                             'N°': exp_doc.get('N°', ''),
                             'Folio': exp_doc.get('Folio', ''),
+                            'Nombre del documento': exp_doc.get('Nombre del documento', ''),
                             'Remitido por': exp_doc.get('Remitido por', ''),
                             'Destinatario': exp_doc.get('Destinatario', ''),
                             'Fecha de generación / Fecha de Of. Partes': exp_doc.get('Fecha', ''),

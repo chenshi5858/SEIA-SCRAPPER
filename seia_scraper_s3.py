@@ -2234,11 +2234,15 @@ def collect_embedding_document_candidates(df_proyectos, df_observaciones, df_exp
                 'download_url': download_url,
                 'original_url': original_url,
                 'title': f"ICE {case_id} - {str(row.get('Nombre del Proyecto', '')).strip() or 'sin nombre'}",
-                'submitted_at': normalize_backend_date(row.get('Fecha Presentación Fecha de Ingreso')),
+                'submitted_at': normalize_backend_date(
+                    row.get('Fecha Información') or row.get('Fecha Presentación Fecha de Ingreso')
+                ),
                 'uploaded_by': str(row.get('Titular', '')).strip() or 'SEIA Scraper',
                 'recipient': '',
                 'issuer': str(row.get('Titular', '')).strip() or 'SEIA Scraper',
-                'received_at': normalize_backend_datetime(row.get('Fecha Presentación Fecha de Ingreso')),
+                'received_at': normalize_backend_datetime(
+                    row.get('Fecha Información') or row.get('Fecha Presentación Fecha de Ingreso')
+                ),
                 'folio': '',
             })
 
@@ -2518,7 +2522,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
 
     all_projects = []
     page = 1
-    per_page = 16 #50 original
+    per_page = 17 #50 original
     rows_out = []  # Project-level data (one row per project)
     rows_observaciones = []  # Observation documents (one row per document)
     rows_expediente = []  # Expediente documents (one row per document)
@@ -3690,6 +3694,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                             '(sin nueva búsqueda en ICE/Expediente)'
                         )
                         cached_obs_copy = dict(cached_obs)
+                        cached_obs_copy.setdefault('folio', str(obs.get('Folio', '')))
                         cached_obs_copy.setdefault('content_summary', str(cached_obs_copy.get('content', '')))
                         cached_obs_copy.setdefault('content_source', 'legacy')
 
@@ -3726,6 +3731,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 
                 if not obs_url_descarga:
                     observations_analysis.append({
+                        'folio': str(obs.get('Folio', '')),
                         'sender': str(obs.get('Remitente', '')),
                         'addressee': str(obs.get('Destinatario', '')),
                         'date': str(obs.get('Fecha', '')),
@@ -3745,6 +3751,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 file_id = extract_file_id_from_drive_url(obs_url_descarga)
                 if not file_id:
                     observations_analysis.append({
+                        'folio': str(obs.get('Folio', '')),
                         'sender': str(obs.get('Remitente', '')),
                         'addressee': str(obs.get('Destinatario', '')),
                         'date': str(obs.get('Fecha', '')),
@@ -3806,6 +3813,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         content_summary = 'No se pudo extraer el contenido del documento de observación'
                     
                     observations_analysis.append({
+                        'folio': str(obs.get('Folio', '')),
                         'sender': str(obs.get('Remitente', '')),
                         'addressee': str(obs.get('Destinatario', '')),
                         'date': str(obs.get('Fecha', '')),
@@ -3830,6 +3838,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         pass
                 else:
                     observations_analysis.append({
+                        'folio': str(obs.get('Folio', '')),
                         'sender': str(obs.get('Remitente', '')),
                         'addressee': str(obs.get('Destinatario', '')),
                         'date': str(obs.get('Fecha', '')),
@@ -3907,12 +3916,17 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 'id': str(expediente_id),
                 'nombre': str(nombre_proyecto),
                 'url': str(url_proyecto),
+                'tipo_presentacion': str(proyecto.get('Tipo de Presentación', '')),
                 'region': str(proyecto.get('Región', '')),
                 'comuna': str(proyecto.get('Comuna', '')),
                 'tipo_proyecto': str(proyecto.get('Tipo de Proyecto', '')),
+                'regulacion': str(proyecto.get('Regulación', '')),
+                'inversion_mmusd': str(proyecto.get('Inversión (MMU$)', '')),
                 'fecha_presentacion_fecha_ingreso': str(proyecto.get('Fecha Presentación Fecha de Ingreso', '')),
+                'fecha_informacion': str(proyecto.get('Fecha Información', '')),
                 'titular': str(proyecto.get('Titular', '')),
                 'estado': str(proyecto.get('Estado del Proyecto', '')),
+                'recursos_administrativos': str(proyecto.get('Recursos Administrativos', '')),
                 'tiene_ice': str(proyecto.get('Existe ICE', '')),
                 'url_ice': str(proyecto.get('URL ICE local', '')),
                 'ice_embedded_checked': 'Sí' if ice_embedded_checked else 'No',
@@ -4356,6 +4370,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria',
                         '(sin nueva búsqueda en ICE/Expediente)'
                     )
                     cached_obs_copy = dict(cached_obs)
+                    cached_obs_copy.setdefault('folio', str(obs.get('Folio', '')))
                     cached_obs_copy.setdefault('content_summary', str(cached_obs_copy.get('content', '')))
                     cached_obs_copy.setdefault('content_source', 'legacy')
 
@@ -4392,6 +4407,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria',
             
             if not obs_url_descarga:
                 observations_analysis.append({
+                    'folio': str(obs.get('Folio', '')),
                     'sender': str(obs.get('Remitente', '')),
                     'addressee': str(obs.get('Destinatario', '')),
                     'date': str(obs.get('Fecha', '')),
@@ -4411,6 +4427,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria',
             file_id = extract_file_id_from_drive_url(obs_url_descarga)
             if not file_id:
                 observations_analysis.append({
+                    'folio': str(obs.get('Folio', '')),
                     'sender': str(obs.get('Remitente', '')),
                     'addressee': str(obs.get('Destinatario', '')),
                     'date': str(obs.get('Fecha', '')),
@@ -4472,6 +4489,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria',
                     content_summary = 'No se pudo extraer el contenido del documento de observación'
                 
                 observations_analysis.append({
+                    'folio': str(obs.get('Folio', '')),
                     'sender': str(obs.get('Remitente', '')),
                     'addressee': str(obs.get('Destinatario', '')),
                     'date': str(obs.get('Fecha', '')),
@@ -4496,6 +4514,7 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria',
                     pass
             else:
                 observations_analysis.append({
+                    'folio': str(obs.get('Folio', '')),
                     'sender': str(obs.get('Remitente', '')),
                     'addressee': str(obs.get('Destinatario', '')),
                     'date': str(obs.get('Fecha', '')),
@@ -4573,12 +4592,17 @@ def analyze_from_excel(excel_path, incremental=False, project_sector='mineria',
             'id': str(expediente_id),
             'nombre': str(nombre_proyecto),
             'url': str(url_proyecto),
+            'tipo_presentacion': str(proyecto.get('Tipo de Presentación', '')),
             'region': str(proyecto.get('Región', '')),
             'comuna': str(proyecto.get('Comuna', '')),
             'tipo_proyecto': str(proyecto.get('Tipo de Proyecto', '')),
+            'regulacion': str(proyecto.get('Regulación', '')),
+            'inversion_mmusd': str(proyecto.get('Inversión (MMU$)', '')),
             'fecha_presentacion_fecha_ingreso': str(proyecto.get('Fecha Presentación Fecha de Ingreso', '')),
+            'fecha_informacion': str(proyecto.get('Fecha Información', '')),
             'titular': str(proyecto.get('Titular', '')),
             'estado': str(proyecto.get('Estado del Proyecto', '')),
+            'recursos_administrativos': str(proyecto.get('Recursos Administrativos', '')),
             'tiene_ice': str(proyecto.get('Existe ICE', '')),
             'url_ice': str(proyecto.get('URL ICE local', '')),
             'ice_embedded_checked': 'Sí' if ice_embedded_checked else 'No',

@@ -359,20 +359,46 @@ class BackendReadClient:
         return self._request_json("GET", url)
 
     def list_project_chunks(self, case_id: int) -> tuple[int, list[dict[str, Any]] | Any]:
-        url = self._render_id_url(
+        first_url = self._render_id_url(
             self.project_document_chunks_pattern,
             case_id,
             base_root=self.docs_root,
             fallback_path="projects/{case_id}/chunks/",
         )
-        status, payload = self._request_json("GET", url)
-        if status == 200:
-            normalized = _as_list_payload(payload)
+
+        collected: list[dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        url = first_url
+        status = 0
+        payload: Any = None
+
+        while url:
+            status, payload = self._request_json("GET", url)
+            if status != 200:
+                return status, payload
+
             if isinstance(payload, list):
-                return status, normalized
-            if isinstance(payload, dict) and isinstance(payload.get("results"), list):
-                return status, normalized
-        return status, payload
+                collected.extend(_as_list_payload(payload))
+                return status, collected
+
+            if isinstance(payload, dict):
+                collected.extend(_as_list_payload(payload))
+
+                next_url = normalize_text(payload.get("next"))
+                if not next_url:
+                    return status, collected
+
+                next_url = absolutize_url(next_url, self.docs_root)
+                if next_url in seen_urls:
+                    return status, collected
+
+                seen_urls.add(next_url)
+                url = next_url
+                continue
+
+            return status, payload
+
+        return status, collected
 
     def probe_embedding(self, chunk_id: int, source_text: str) -> tuple[int, Any]:
         payload = {
@@ -543,8 +569,18 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--skip-chunks", action="store_true", help="Skip chunk verification")
     p.add_argument("--skip-project-chunks", action="store_true", help="Skip project chunk listing checks")
 
-    p.add_argument("--probe-embeddings", action="store_true", help="Probe embedding endpoint with idempotent POST")
-    p.add_argument("--embedding-probe-limit", type=int, default=25, help="Max embedding probes")
+    p.add_argument(
+        "--probe-embeddings",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Verify embeddings with idempotent POST probes (enabled by default)",
+    )
+    p.add_argument(
+        "--embedding-probe-limit",
+        type=int,
+        default=None,
+        help="Max embedding probes. Default: all expected chunks.",
+    )
 
     p.add_argument("--check-objects", action="store_true", help="HEAD-check bucket objects using bucket_key")
     p.add_argument("--bucket-public-base", default=DEFAULT_BUCKET_PUBLIC_BASE, help="Base URL for object checks")
@@ -552,6 +588,12 @@ def parser() -> argparse.ArgumentParser:
 
     p.add_argument("--report-path", default=None, help="Output report path")
     p.add_argument("--strict", action="store_true", help="Exit non-zero if issues are found")
+    p.add_argument(
+        "--count-missing-state-as-issues",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Include local state ID gaps in issue_count/overall_ok (disabled by default)",
+    )
 
     return p
 
@@ -570,9 +612,15 @@ def main() -> None:
     if embeddings_path is None or not embeddings_path.exists():
         raise FileNotFoundError("No embeddings JSON found. Provide --embeddings-json.")
 
-    state_path = resolve_path_with_fallback(args.state_path, base_dir)
-    if state_path is None:
+    # Avoid ambiguity when multiple backend_upload_state.json files exist.
+    # For the default filename, always prefer the script directory copy.
+    state_arg = normalize_text(args.state_path)
+    if not state_arg or state_arg == "backend_upload_state.json":
         state_path = (base_dir / "backend_upload_state.json").resolve()
+    else:
+        state_path = resolve_path_with_fallback(args.state_path, base_dir)
+        if state_path is None:
+            state_path = (base_dir / "backend_upload_state.json").resolve()
 
     analysis_payload = read_json(analysis_path, {})
     analysis_projects = analysis_payload.get("projects", []) if isinstance(analysis_payload, dict) else []
@@ -634,6 +682,7 @@ def main() -> None:
             "embeddings_json": str(embeddings_path),
             "state_path": str(state_path),
             "strict": bool(args.strict),
+            "count_missing_state_as_issues": bool(args.count_missing_state_as_issues),
         },
         "scope": {
             "projects_expected": len(expected_case_ids),
@@ -678,11 +727,14 @@ def main() -> None:
         },
         "embeddings_probe": {
             "enabled": bool(args.probe_embeddings),
+            "expected": len(expected_chunks),
+            "selected_for_probe": 0,
             "probed": 0,
             "ok": 0,
             "failed": 0,
+            "missing_state_id": 0,
             "errors": [],
-            "note": "No read endpoint for embeddings; probe is optional idempotent POST check.",
+            "note": "No read endpoint for embeddings; validation uses idempotent POST checks.",
         },
         "storage_objects": {
             "enabled": bool(args.check_objects),
@@ -900,15 +952,24 @@ def main() -> None:
                 )
 
     if args.probe_embeddings:
-        print("\n=== Probe Embeddings Endpoint ===")
+        print("\n=== Verify Embeddings Endpoint ===")
         probes = []
         for item in expected_chunks:
-            chunk_id = state_chunks.get(item["state_key"])
+            state_key = item["state_key"]
+            chunk_id = state_chunks.get(state_key)
             if chunk_id is None:
+                report["embeddings_probe"]["missing_state_id"] += 1
+                report["embeddings_probe"]["errors"].append(
+                    {
+                        "state_key": state_key,
+                        "reason": "missing_chunk_id_in_state",
+                    }
+                )
                 continue
-            probes.append((chunk_id, item["source_text"], item["state_key"]))
+            probes.append((chunk_id, item["source_text"], state_key))
 
         probes = limit_list(probes, args.embedding_probe_limit)
+        report["embeddings_probe"]["selected_for_probe"] = len(probes)
 
         for chunk_id, source_text, state_key in probes:
             report["embeddings_probe"]["probed"] += 1
@@ -926,8 +987,8 @@ def main() -> None:
                     }
                 )
     else:
-        print("\n=== Probe Embeddings Endpoint ===")
-        print("[INFO] probe disabled. Use --probe-embeddings for idempotent endpoint checks")
+        print("\n=== Verify Embeddings Endpoint ===")
+        print("[SKIP] embeddings verification disabled")
 
     if args.check_objects:
         print("\n=== Check Bucket Objects ===")
@@ -966,18 +1027,31 @@ def main() -> None:
 
     report["finished_at"] = now_iso()
 
-    issue_count = 0
-    issue_count += int(report["projects"]["missing"])
-    issue_count += int(report["observations"]["missing"])
-    issue_count += int(report["documents"]["missing"])
-    issue_count += int(report["documents"]["mismatch"])
-    issue_count += int(report["chunks"]["missing"])
-    issue_count += int(report["chunks"]["mismatch"])
-    issue_count += int(report["project_chunk_listing"]["list_errors"])
-    issue_count += int(report["project_chunk_listing"]["projects_with_shortfall"])
-    issue_count += int(report["embeddings_probe"]["failed"])
-    issue_count += int(report["storage_objects"]["missing"])
+    api_issue_count = 0
+    api_issue_count += int(report["projects"]["missing"])
+    api_issue_count += int(report["observations"]["missing"])
+    api_issue_count += int(report["documents"]["missing"])
+    api_issue_count += int(report["documents"]["mismatch"])
+    api_issue_count += int(report["chunks"]["missing"])
+    api_issue_count += int(report["chunks"]["mismatch"])
+    api_issue_count += int(report["project_chunk_listing"]["list_errors"])
+    api_issue_count += int(report["project_chunk_listing"]["projects_with_shortfall"])
+    api_issue_count += int(report["embeddings_probe"]["failed"])
+    api_issue_count += int(report["storage_objects"]["missing"])
 
+    # State gaps are local traceability issues, not backend API failures.
+    state_gap_count = 0
+    state_gap_count += int(report["documents"]["missing_state_id"])
+    state_gap_count += int(report["chunks"]["missing_state_id"])
+
+    issue_count = api_issue_count
+    if args.count_missing_state_as_issues:
+        issue_count += state_gap_count
+
+    report["api_overall_ok"] = api_issue_count == 0
+    report["api_issue_count"] = api_issue_count
+    report["state_complete"] = state_gap_count == 0
+    report["state_gap_count"] = state_gap_count
     report["overall_ok"] = issue_count == 0
     report["issue_count"] = issue_count
 
@@ -1012,7 +1086,12 @@ def main() -> None:
     )
     print(
         f"embedding probe: enabled={report['embeddings_probe']['enabled']} "
-        f"ok={report['embeddings_probe']['ok']} failed={report['embeddings_probe']['failed']}"
+        f"expected={report['embeddings_probe']['expected']} "
+        f"selected={report['embeddings_probe']['selected_for_probe']} "
+        f"probed={report['embeddings_probe']['probed']} "
+        f"ok={report['embeddings_probe']['ok']} "
+        f"failed={report['embeddings_probe']['failed']} "
+        f"missing_state_id={report['embeddings_probe']['missing_state_id']}"
     )
     print(
         f"storage objects: enabled={report['storage_objects']['enabled']} "
@@ -1020,7 +1099,17 @@ def main() -> None:
         f"ok_forbidden={report['storage_objects']['ok_forbidden']} "
         f"missing={report['storage_objects']['missing']}"
     )
-    print(f"overall_ok={report['overall_ok']} issue_count={report['issue_count']}")
+    print(
+        f"api_overall_ok={report['api_overall_ok']} "
+        f"api_issue_count={report['api_issue_count']} "
+        f"state_complete={report['state_complete']} "
+        f"state_gap_count={report['state_gap_count']}"
+    )
+    print(
+        f"overall_ok={report['overall_ok']} "
+        f"issue_count={report['issue_count']} "
+        f"count_missing_state_as_issues={args.count_missing_state_as_issues}"
+    )
     print(f"report: {report_path}")
 
     if args.strict and issue_count > 0:

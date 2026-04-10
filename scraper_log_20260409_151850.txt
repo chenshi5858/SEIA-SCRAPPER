@@ -1,0 +1,607 @@
+=== SEIA Scraper Log - 2026-04-09 15:18:50 ===
+
+📝 Log guardado en: scraper_log_20260409_151850.txt
+
+
+=== MODO: Extracción + Análisis completo ===
+Requesting project list via AJAX endpoint...
+Usando filtros: sector=mineria, id_tipoexpediente=139,700,701,140,702,141-706,703,142,143-704,705
+Got 1 rows from page 1.
+Reached max_pages=1, stopping pagination.
+Found 1 unique project links.
+Cargando mapeo de tipologías para resolver regulación...
+  ✓ Mapeo tipología-regulación cargado: 238 entradas
+Processing (1/1): https://seia.sea.gob.cl/expediente/expediente.php?id_expediente=2129171225
+  - Fetching documents from AJAX endpoint: https://seia.sea.gob.cl/expediente/xhr_expediente2.php?id_expediente=2129171225
+  - ICE found in AJAX endpoint!
+
+  📄 Extrayendo documentos de expediente para 2129171225...
+  - Intentando endpoint xhr_documentos.php...
+    ✓ Tabla encontrada en xhr_documentos.php
+    ✓ Encontrados 64 documentos de expediente
+    ✓ Se extraerán 64 documentos de expediente
+
+DataFrames created:
+  - Proyectos: 1 rows
+  - Observaciones: 0 rows
+  - Expediente: 64 rows
+  - Observaciones: 0 rows
+
+Configurando almacenamiento S3...
+✓ Cliente S3 inicializado (bucket: docs-sea)
+
+Descargando y subiendo 1 documentos ICE...
+  [1/1] Descargando ICE 2129171225... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_ICE.html
+
+✓ Documentos ICE subidos exitosamente: 1/1
+
+Descargando y subiendo 64 documentos de expediente...
+  [1/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_1_0.pdf
+  [2/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_2_1.pdf
+  [3/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_3_2.html
+  [4/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_4_3.html
+  [5/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_5_4.html
+  [6/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_6_5.html
+  [7/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_7_6.html
+  [8/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_8_7.html
+  [9/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_9_8.html
+  [10/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_10_9.pdf
+  [11/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_11_10.pdf
+  [12/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_12_11.html
+  [13/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_13_12.html
+  [14/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_14_13.html
+  [15/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_15_14.html
+  [16/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_16_15.html
+  [17/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_17_16.pdf
+  [18/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_18_17.html
+  [19/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_19_18.html
+  [20/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_20_19.html
+  [21/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_21_20.pdf
+  [22/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_22_21.html
+  [23/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_23_22.pdf
+  [24/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_24_23.pdf
+  [25/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_25_24.html
+  [26/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_26_25.pdf
+  [27/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_27_26.pdf
+  [28/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_28_27.html
+  [29/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_29_28.html
+  [30/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_30_29.pdf
+  [31/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_31_30.html
+  [32/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_32_31.html
+  [33/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_33_32.html
+  [34/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_34_33.html
+  [35/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_35_34.pdf
+  [36/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_36_35.pdf
+  [37/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_37_36.html
+  [38/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_38_37.pdf
+  [39/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_39_38.html
+  [40/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_40_39.pdf
+  [41/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_41_40.pdf
+  [42/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_42_41.pdf
+  [43/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_43_42.pdf
+  [44/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_44_43.html
+  [45/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_45_44.pdf
+  [46/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_46_45.html
+  [47/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_47_46.html
+  [48/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_48_47.html
+  [49/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_49_48.pdf
+  [50/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_50_49.pdf
+  [51/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_51_50.html
+  [52/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_52_51.pdf
+  [53/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_53_52.pdf
+  [54/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_54_53.html
+  [55/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_55_54.html
+  [56/64] Descargando documento expediente... intento 1
+    - Tipo detectado: HTML
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_56_55.html
+  [57/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_57_56.pdf
+  [58/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_58_57.pdf
+  [59/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_59_58.pdf
+  [60/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_60_59.pdf
+  [61/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_61_60.pdf
+  [62/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_62_61.pdf
+  [63/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_63_62.pdf
+  [64/64] Descargando documento expediente... intento 1
+    - Tipo detectado: PDF
+    ✓ Subido a S3: 2129171225_exp_2014_02_2_64_63.pdf
+
+✓ Documentos de expediente subidos exitosamente: 64/64
+
+Guardando archivo Excel local: seia_observaciones.xlsx
+✓ Excel guardado: seia_observaciones.xlsx
+
+Actualizando Google Sheets...
+  ✓ Spreadsheet abierto: testeo
+  - Actualizando hoja "Proyectos"...
+    ✓ 1 filas actualizadas
+  - Actualizando hoja "Observaciones"...
+    ✓ 0 filas actualizadas
+  - Actualizando hoja "Archivos Expediente de Evaluación de Impacto Ambiental"...
+    ✓ 64 filas actualizadas
+
+✓ Google Sheet actualizado: https://docs.google.com/spreadsheets/d/11Ug3kT5VhpBO0550ahWtM38kyV-bsWD7RQqWXuDF0Rg
+
+============================================================
+ANÁLISIS DE OBSERVACIONES E ICE CON OPENAI
+============================================================
+
+[1/1] Analizando proyecto: 2129171225
+  - Sin observaciones en tabla de Participación Ciudadana para este proyecto
+  - Descargando documento ICE...
+    ✓ ICE descargado (569776 bytes)
+  - 64 documentos de expediente disponibles para análisis bajo demanda
+  - Buscando observaciones embebidas en el documento ICE...
+    - No se encontraron observaciones embebidas en el ICE (resultado del análisis actual)
+
+✓ JSON generado: C:\Users\PC Delf\Desktop\seia\SEIA-SCRAPPER\analisis_observaciones_20260409_152024.json
+
+Subiendo JSON a S3...
+✓ JSON subido a S3: https://docs-sea.sfo3.digitaloceanspaces.com/mineria/json/analisis_observaciones_20260409_152024.json
+✓ JSON local conservado para incremental: C:\Users\PC Delf\Desktop\seia\SEIA-SCRAPPER\analisis_observaciones_20260409_152024.json
+
+Generando embeddings para 65 documento(s) con modelo text-embedding-3-small...
+  [1/65] Procesando ice_2129171225_0...
+  [2/65] Procesando expediente_2129171225_0...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract detectado en ruta conocida: C:\Program Files\Tesseract-OCR\tesseract.exe
+  - TESSDATA_PREFIX configurado automáticamente: C:\Users\PC Delf\Desktop\seia\SEIA-SCRAPPER\tessdata
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1751 caracteres.
+  - OCR exitoso (1751 caracteres útiles)
+  [3/65] Procesando expediente_2129171225_1...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 810 caracteres.
+  - OCR exitoso (810 caracteres útiles)
+  [4/65] Procesando expediente_2129171225_2...
+  [5/65] Procesando expediente_2129171225_3...
+  [6/65] Procesando expediente_2129171225_4...
+  [7/65] Procesando expediente_2129171225_5...
+  [8/65] Procesando expediente_2129171225_6...
+  [9/65] Procesando expediente_2129171225_7...
+  [10/65] Procesando expediente_2129171225_8...
+  [11/65] Procesando expediente_2129171225_9...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1762 caracteres.
+  - OCR exitoso (1762 caracteres útiles)
+  [12/65] Procesando expediente_2129171225_10...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1762 caracteres.
+  - OCR exitoso (1762 caracteres útiles)
+  [13/65] Procesando expediente_2129171225_11...
+  [14/65] Procesando expediente_2129171225_12...
+  [15/65] Procesando expediente_2129171225_13...
+  [16/65] Procesando expediente_2129171225_14...
+  [17/65] Procesando expediente_2129171225_15...
+  [18/65] Procesando expediente_2129171225_16...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 2772 caracteres.
+  - OCR exitoso (2772 caracteres útiles)
+  [19/65] Procesando expediente_2129171225_17...
+  [20/65] Procesando expediente_2129171225_18...
+  [21/65] Procesando expediente_2129171225_19...
+  [22/65] Procesando expediente_2129171225_20...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 4205 caracteres.
+  - OCR exitoso (4205 caracteres útiles)
+  [23/65] Procesando expediente_2129171225_21...
+  [24/65] Procesando expediente_2129171225_22...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1293 caracteres.
+  - OCR exitoso (1293 caracteres útiles)
+  [25/65] Procesando expediente_2129171225_23...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1268 caracteres.
+  - OCR exitoso (1268 caracteres útiles)
+  [26/65] Procesando expediente_2129171225_24...
+  [27/65] Procesando expediente_2129171225_25...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1787 caracteres.
+  - OCR exitoso (1787 caracteres útiles)
+  [28/65] Procesando expediente_2129171225_26...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 3 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 4850 caracteres.
+  - OCR exitoso (4850 caracteres útiles)
+  [29/65] Procesando expediente_2129171225_27...
+  [30/65] Procesando expediente_2129171225_28...
+  [31/65] Procesando expediente_2129171225_29...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1779 caracteres.
+  - OCR exitoso (1779 caracteres útiles)
+  [32/65] Procesando expediente_2129171225_30...
+  [33/65] Procesando expediente_2129171225_31...
+  [34/65] Procesando expediente_2129171225_32...
+  [35/65] Procesando expediente_2129171225_33...
+  [36/65] Procesando expediente_2129171225_34...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1390 caracteres.
+  - OCR exitoso (1390 caracteres útiles)
+  [37/65] Procesando expediente_2129171225_35...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 2164 caracteres.
+  - OCR exitoso (2164 caracteres útiles)
+  [38/65] Procesando expediente_2129171225_36...
+  [39/65] Procesando expediente_2129171225_37...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 3305 caracteres.
+  - OCR exitoso (3305 caracteres útiles)
+  [40/65] Procesando expediente_2129171225_38...
+  [41/65] Procesando expediente_2129171225_39...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1106 caracteres.
+  - OCR exitoso (1106 caracteres útiles)
+  [42/65] Procesando expediente_2129171225_40...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 2607 caracteres.
+  - OCR exitoso (2607 caracteres útiles)
+  [43/65] Procesando expediente_2129171225_41...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1653 caracteres.
+  - OCR exitoso (1653 caracteres útiles)
+  [44/65] Procesando expediente_2129171225_42...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 3 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 7182 caracteres.
+  - OCR exitoso (7182 caracteres útiles)
+  [45/65] Procesando expediente_2129171225_43...
+  [46/65] Procesando expediente_2129171225_44...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 561 caracteres.
+  - OCR exitoso (561 caracteres útiles)
+  [47/65] Procesando expediente_2129171225_45...
+  [48/65] Procesando expediente_2129171225_46...
+  [49/65] Procesando expediente_2129171225_47...
+  [50/65] Procesando expediente_2129171225_48...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 3861 caracteres.
+  - OCR exitoso (3861 caracteres útiles)
+  [51/65] Procesando expediente_2129171225_49...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1353 caracteres.
+  - OCR exitoso (1353 caracteres útiles)
+  [52/65] Procesando expediente_2129171225_50...
+  [53/65] Procesando expediente_2129171225_51...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1451 caracteres.
+  - OCR exitoso (1451 caracteres útiles)
+  [54/65] Procesando expediente_2129171225_52...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 3504 caracteres.
+  - OCR exitoso (3504 caracteres útiles)
+  [55/65] Procesando expediente_2129171225_53...
+  [56/65] Procesando expediente_2129171225_54...
+  [57/65] Procesando expediente_2129171225_55...
+  [58/65] Procesando expediente_2129171225_56...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 7 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 11080 caracteres.
+  - OCR exitoso (11080 caracteres útiles)
+  [59/65] Procesando expediente_2129171225_57...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 40 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 108130 caracteres.
+  - OCR exitoso (108130 caracteres útiles)
+  [60/65] Procesando expediente_2129171225_58...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 1 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 1315 caracteres.
+  - OCR exitoso (1315 caracteres útiles)
+  [61/65] Procesando expediente_2129171225_59...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 2 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 6292 caracteres.
+  - OCR exitoso (6292 caracteres útiles)
+  [62/65] Procesando expediente_2129171225_60...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 4 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 9260 caracteres.
+  - OCR exitoso (9260 caracteres útiles)
+  [63/65] Procesando expediente_2129171225_61...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 4 páginas; con texto útil en 0 página(s), 0 caracteres finales.
+  - pypdf no pudo extraer texto util del PDF.
+  - PyMuPDF no pudo extraer texto util del PDF.
+  - Texto PDF no seleccionable o insuficiente; intentando OCR...
+  - Tesseract operativo (C:\Program Files\Tesseract-OCR\tesseract.exe) versión 5.4.0.20240606
+  - Ejecutando OCR con idioma=spa...
+  - OCR extrajo 8573 caracteres.
+  - OCR exitoso (8573 caracteres útiles)
+  [64/65] Procesando expediente_2129171225_62...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 5 páginas; con texto útil en 5 página(s), 11853 caracteres finales.
+  - pypdf exitoso (11853 caracteres útiles)
+  [65/65] Procesando expediente_2129171225_63...
+  - Intentando extracción con pypdf...
+  - pypdf procesó 5 páginas; con texto útil en 5 página(s), 11550 caracteres finales.
+  - pypdf exitoso (11550 caracteres útiles)
+✓ JSON de embeddings backend guardado: C:\Users\PC Delf\Desktop\seia\SEIA-SCRAPPER\payload_embeddings_backend_20260409_152438.json
+  - Documentos embebidos: 65/65
+  - Chunks generados: 967
+
+=== Log finalizado - 2026-04-09 15:24:39 ===

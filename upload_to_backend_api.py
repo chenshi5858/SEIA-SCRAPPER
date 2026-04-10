@@ -8,14 +8,15 @@ artifacts produced by the scraper pipeline:
 - seia_observaciones.xlsx (extra project metadata needed by core/projects)
 
 Important backend constraints discovered from sea_backend-main:
-- core/projects requires commune_id and project_type_id (PK ids)
+- core/projects expects textual fields commune, region, project_type, regulation
 - core/observations can use project_case_id
+- core/observations supports answer and answer_ice
 - docs/documents can use project_case_id
 - docs/document-chunks requires document_id
 - docs/document-chunk-embeddings requires chunk_id + source_text and is upsert-like
 
-Because there is no public API endpoint to list communes/project types, this script
-supports mapping files for those ids when creating missing projects.
+Project textual fields are resolved from analysis JSON and Excel metadata; no
+foreign-key mapping files are required.
 """
 
 from __future__ import annotations
@@ -232,6 +233,15 @@ def normalize_status(value: Any) -> str:
     return STATUS_MAP.get(key, STATUS_MAP.get(norm_token(text), "approved"))
 
 
+def normalize_presentation_type(value: Any) -> str:
+    text = normalize_text(value).upper()
+    if text in {"EIA", "SEIA-EIA", "EIA-SEIA"}:
+        return "EIA"
+    # Backend currently supports DIA/EIA only.
+    # Inputs like SEIA/AMBOS are normalized to DIA as a safe default.
+    return "DIA"
+
+
 def safe_folio(case_id: int, obs: dict[str, Any], obs_index: int) -> str:
     existing = normalize_text(obs.get("folio"))
     if existing:
@@ -265,51 +275,13 @@ def build_observation_signature(case_id: int, payload: dict[str, Any]) -> str:
         normalize_text(payload.get("recipient")),
         normalize_text(payload.get("content")),
         normalize_text(payload.get("answer")),
+        normalize_text(payload.get("answer_ice")),
     ]
     return sha1_text("|".join(parts))
 
 
 def build_chunk_state_key(bucket_key: str, chunk_index: int, chunk_strategy: str) -> str:
     return f"{bucket_key}|{chunk_index}|{chunk_strategy}"
-
-
-def load_flexible_map(path: Path | None) -> dict[str, int]:
-    if path is None:
-        return {}
-    payload = read_json(path, {})
-    mapping: dict[str, int] = {}
-
-    if isinstance(payload, dict):
-        for key, value in payload.items():
-            if isinstance(value, dict):
-                mapped = parse_int(value.get("id"))
-            else:
-                mapped = parse_int(value)
-            if mapped is not None:
-                mapping[str(key)] = mapped
-        return mapping
-
-    if isinstance(payload, list):
-        for item in payload:
-            if not isinstance(item, dict):
-                continue
-            mapped = parse_int(item.get("id"))
-            if mapped is None:
-                continue
-            key = normalize_text(item.get("key"))
-            if key:
-                mapping[key] = mapped
-            code = normalize_text(item.get("code"))
-            if code:
-                mapping[code] = mapped
-            commune = normalize_text(item.get("commune"))
-            region = normalize_text(item.get("region"))
-            if commune:
-                mapping[commune] = mapped
-            if commune and region:
-                mapping[f"{region}|{commune}"] = mapped
-
-    return mapping
 
 
 class UploadState:
@@ -496,6 +468,7 @@ class ProjectRecord:
     region: str
     commune: str
     project_type_code: str
+    regulation_code: str
     holder: str
     investment_mmusd: str
     submitted_at: str
@@ -521,9 +494,16 @@ def load_excel_projects_index(excel_path: Path) -> dict[int, dict[str, Any]]:
         "region": resolve_column(columns, "region"),
         "commune": resolve_column(columns, "comuna"),
         "project_type_code": resolve_column(columns, "tipodeproyecto"),
+        "regulation_code": resolve_column(columns, "regulacion", "reglamentacion", "decreto", "decretosupremo"),
         "holder": resolve_column(columns, "titular"),
         "investment_mmusd": resolve_column(columns, "inversionmmu"),
-        "submitted_at": resolve_column(columns, "fechapresentacionfechadeingreso", "fechapresentacion"),
+        "submitted_at": resolve_column(
+            columns,
+            "fechainformacion",
+            "fecha informacion",
+            "fechapresentacionfechadeingreso",
+            "fechapresentacion",
+        ),
         "status": resolve_column(columns, "estadodelproyecto", "estado"),
         "has_administrative_appeal": resolve_column(columns, "recursosadministrativos"),
     }
@@ -551,63 +531,6 @@ def build_project_lookup_from_analysis(analysis_projects: list[dict[str, Any]]) 
     return lookup
 
 
-def resolve_commune_id(
-    record: ProjectRecord,
-    commune_map: dict[str, int],
-    default_commune_id: int | None,
-) -> int | None:
-    if default_commune_id is not None:
-        return default_commune_id
-
-    normalized_map = {norm_token(key): value for key, value in commune_map.items()}
-
-    raw_commune = normalize_text(record.commune)
-    raw_region = normalize_text(record.region)
-    if not raw_commune:
-        return None
-
-    commune_candidates = [raw_commune]
-    commune_candidates.extend(part.strip() for part in re.split(r"[,;/]", raw_commune) if part.strip())
-
-    for commune_candidate in commune_candidates:
-        combined = f"{raw_region}|{commune_candidate}" if raw_region else ""
-        for candidate in [combined, commune_candidate]:
-            candidate = normalize_text(candidate)
-            if not candidate:
-                continue
-            if candidate in commune_map:
-                return parse_int(commune_map[candidate])
-            token = norm_token(candidate)
-            if token in normalized_map:
-                return parse_int(normalized_map[token])
-
-    return None
-
-
-def resolve_project_type_id(
-    project_type_code: str,
-    project_type_map: dict[str, int],
-    default_project_type_id: int | None,
-) -> int | None:
-    if default_project_type_id is not None:
-        return default_project_type_id
-
-    code = normalize_text(project_type_code)
-    if not code:
-        return None
-
-    normalized_map = {norm_token(key): value for key, value in project_type_map.items()}
-
-    if code in project_type_map:
-        return parse_int(project_type_map[code])
-
-    token = norm_token(code)
-    if token in normalized_map:
-        return parse_int(normalized_map[token])
-
-    return None
-
-
 def merge_project_data(
     case_id: int,
     analysis_project: dict[str, Any] | None,
@@ -619,20 +542,34 @@ def merge_project_data(
     project_url = normalize_text(excel_project.get("project_url")) or normalize_text(analysis_project.get("url"))
     name = normalize_text(excel_project.get("name")) or normalize_text(analysis_project.get("nombre"))
 
-    presentation_type = normalize_text(excel_project.get("presentation_type")) or normalize_text(analysis_project.get("tipo_presentacion"))
-    presentation_type = presentation_type.upper() if presentation_type else "DIA"
-    if presentation_type not in {"DIA", "EIA"}:
-        presentation_type = "DIA"
+    presentation_type = normalize_presentation_type(
+        normalize_text(excel_project.get("presentation_type"))
+        or normalize_text(analysis_project.get("tipo_presentacion"))
+        or normalize_text(analysis_project.get("presentation_type"))
+    )
 
     region = normalize_text(excel_project.get("region")) or normalize_text(analysis_project.get("region"))
     commune = normalize_text(excel_project.get("commune")) or normalize_text(analysis_project.get("comuna"))
     project_type_code = normalize_text(excel_project.get("project_type_code")) or normalize_text(analysis_project.get("tipo_proyecto"))
+    regulation_code = (
+        normalize_text(excel_project.get("regulation_code"))
+        or normalize_text(analysis_project.get("regulacion"))
+        or normalize_text(analysis_project.get("regulation_code"))
+    )
     holder = normalize_text(excel_project.get("holder")) or normalize_text(analysis_project.get("titular")) or "SEIA"
 
     investment_mmusd = normalize_decimal_str(excel_project.get("investment_mmusd") or analysis_project.get("inversion_mmusd"), default="0.00")
-    submitted_at = normalize_backend_date(excel_project.get("submitted_at") or analysis_project.get("fecha_presentacion_fecha_ingreso"), default="1970-01-01")
+    submitted_at = normalize_backend_date(
+        excel_project.get("submitted_at")
+        or analysis_project.get("fecha_informacion")
+        or analysis_project.get("fecha_presentacion_fecha_ingreso"),
+        default="1970-01-01",
+    )
     status = normalize_status(excel_project.get("status") or analysis_project.get("estado"))
-    has_administrative_appeal = parse_bool(excel_project.get("has_administrative_appeal"), default=False)
+    has_administrative_appeal = parse_bool(
+        excel_project.get("has_administrative_appeal") or analysis_project.get("recursos_administrativos"),
+        default=False,
+    )
 
     return ProjectRecord(
         case_id=case_id,
@@ -642,6 +579,7 @@ def merge_project_data(
         region=region,
         commune=commune,
         project_type_code=project_type_code,
+        regulation_code=regulation_code,
         holder=holder,
         investment_mmusd=investment_mmusd,
         submitted_at=submitted_at,
@@ -739,18 +677,16 @@ def recover_document_id_from_chunks(
     return best_id
 
 
-def build_project_payload(
-    record: ProjectRecord,
-    commune_id: int,
-    project_type_id: int,
-) -> dict[str, Any]:
+def build_project_payload(record: ProjectRecord) -> dict[str, Any]:
     return {
         "case_id": record.case_id,
         "project_url": record.project_url,
         "name": record.name,
         "presentation_type": record.presentation_type,
-        "commune_id": commune_id,
-        "project_type_id": project_type_id,
+        "commune": record.commune,
+        "region": record.region,
+        "project_type": record.project_type_code,
+        "regulation": record.regulation_code,
         "holder": record.holder,
         "investment_mmusd": record.investment_mmusd,
         "submitted_at": record.submitted_at,
@@ -775,7 +711,10 @@ def build_observation_payload(
 
     answer_ice = normalize_text(observation.get("answer_ice"))
     answer_exp = normalize_text(observation.get("answer_expediente"))
-    answer = answer_ice or answer_exp or normalize_text(observation.get("answer"))
+    answer_generic = normalize_text(observation.get("answer"))
+    answer = answer_exp or answer_generic
+    if answer == answer_ice:
+        answer = ""
 
     received_at = normalize_backend_datetime(observation.get("date"), fallback_date=project_submitted_at)
     folio = safe_folio(case_id, observation, obs_index)
@@ -788,6 +727,7 @@ def build_observation_payload(
         "recipient": recipient,
         "content": content,
         "answer": answer,
+        "answer_ice": answer_ice,
     }
 
 
@@ -815,11 +755,6 @@ def parser() -> argparse.ArgumentParser:
 
     p.add_argument("--auth-token", default=os.getenv("BACKEND_API_TOKEN", ""), help="Optional API auth token")
     p.add_argument("--auth-scheme", default=os.getenv("BACKEND_API_AUTH_SCHEME", "Bearer"), help="Auth scheme, e.g. Bearer or Token")
-
-    p.add_argument("--commune-map", default=None, help="JSON map for commune ids")
-    p.add_argument("--project-type-map", default=None, help="JSON map for project type ids")
-    p.add_argument("--default-commune-id", type=int, default=None, help="Fallback commune_id for missing map entries")
-    p.add_argument("--default-project-type-id", type=int, default=None, help="Fallback project_type_id for missing map entries")
 
     p.add_argument("--skip-projects", action="store_true", help="Do not create missing projects")
     p.add_argument("--skip-observations", action="store_true", help="Do not upload observations")
@@ -882,10 +817,17 @@ def main() -> None:
     excel_projects_index = load_excel_projects_index(excel_path) if excel_path.exists() else {}
     analysis_project_lookup = build_project_lookup_from_analysis(analysis_projects)
 
-    commune_map = load_flexible_map(Path(args.commune_map).resolve()) if args.commune_map else {}
-    project_type_map = load_flexible_map(Path(args.project_type_map).resolve()) if args.project_type_map else {}
+    state_arg = normalize_text(args.state_path)
+    if not state_arg or state_arg == "backend_upload_state.json":
+        state_path = (base_dir / "backend_upload_state.json").resolve()
+    else:
+        candidate_state = Path(state_arg)
+        if candidate_state.is_absolute():
+            state_path = candidate_state.resolve()
+        else:
+            state_path = (Path.cwd() / candidate_state).resolve()
 
-    state = UploadState(Path(args.state_path).resolve())
+    state = UploadState(state_path)
 
     client = BackendClient(
         core_root=args.core_root,
@@ -909,6 +851,7 @@ def main() -> None:
             "analysis_json": str(analysis_path),
             "embeddings_json": str(embeddings_path) if embeddings_path else "",
             "excel": str(excel_path),
+            "state_path": str(state_path),
             "dry_run": bool(args.dry_run),
         },
         "projects": {
@@ -916,8 +859,6 @@ def main() -> None:
             "created": 0,
             "failed": 0,
             "skipped": 0,
-            "missing_commune_ids": {},
-            "missing_project_type_ids": {},
             "errors": [],
         },
         "observations": {
@@ -976,34 +917,28 @@ def main() -> None:
             excel_project=excel_projects_index.get(case_id),
         )
 
-        commune_id = resolve_commune_id(merged, commune_map, args.default_commune_id)
-        if commune_id is None:
-            key = f"{merged.region}|{merged.commune}".strip("|")
-            report["projects"]["missing_commune_ids"].setdefault(key, []).append(case_id)
+        missing_fields: list[str] = []
+        if not normalize_text(merged.commune):
+            missing_fields.append("commune")
+        if not normalize_text(merged.project_type_code):
+            missing_fields.append("project_type")
 
-        project_type_id = resolve_project_type_id(
-            merged.project_type_code,
-            project_type_map,
-            args.default_project_type_id,
-        )
-        if project_type_id is None:
-            report["projects"]["missing_project_type_ids"].setdefault(merged.project_type_code or "<empty>", []).append(case_id)
-
-        if commune_id is None or project_type_id is None:
+        if missing_fields:
             report["projects"]["failed"] += 1
             report["projects"]["errors"].append(
                 {
                     "case_id": case_id,
-                    "reason": "missing_commune_or_project_type_mapping",
+                    "reason": "missing_required_project_fields",
+                    "missing_fields": missing_fields,
                     "region": merged.region,
                     "commune": merged.commune,
                     "project_type_code": merged.project_type_code,
                 }
             )
-            print(f"[ERR] cannot create project case_id={case_id}; missing mappings")
+            print(f"[ERR] cannot create project case_id={case_id}; missing required fields: {missing_fields}")
             continue
 
-        project_payload = build_project_payload(merged, commune_id, project_type_id)
+        project_payload = build_project_payload(merged)
 
         if args.dry_run:
             ensured_projects.add(case_id)
@@ -1345,28 +1280,6 @@ def main() -> None:
     report_path = Path(args.report_path).resolve() if args.report_path else base_dir / f"backend_upload_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     write_json(report_path, report)
 
-    missing_communes = report["projects"].get("missing_commune_ids", {})
-    missing_project_types = report["projects"].get("missing_project_type_ids", {})
-    if missing_communes or missing_project_types:
-        missing_map_payload = {
-            "generated_at": now_iso(),
-            "missing_commune_ids": missing_communes,
-            "missing_project_type_ids": missing_project_types,
-            "hint": {
-                "commune_map_example": {
-                    "Region de Antofagasta|Sierra Gorda": 123,
-                    "Sierra Gorda": 123,
-                },
-                "project_type_map_example": {
-                    "i1": 1,
-                    "i2": 2,
-                },
-            },
-        }
-        missing_map_path = base_dir / f"backend_missing_mappings_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-        write_json(missing_map_path, missing_map_payload)
-        report["missing_map_path"] = str(missing_map_path)
-
     print("\n=== Summary ===")
     print(f"projects existing: {report['projects']['existing']}")
     print(f"projects created: {report['projects']['created']}")
@@ -1378,9 +1291,6 @@ def main() -> None:
     print(f"chunks created: {report['chunks']['created']}")
     print(f"embeddings upserted: {report['embeddings']['upserted']}")
     print(f"report: {report_path}")
-
-    if report.get("missing_map_path"):
-        print(f"missing mappings report: {report['missing_map_path']}")
 
 
 if __name__ == "__main__":

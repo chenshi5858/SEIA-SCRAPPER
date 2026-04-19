@@ -246,6 +246,7 @@ def normalize_presentation_type(value: Any) -> str:
 
 
 # Construye un folio determinístico cuando no viene uno explícito en la observación.
+# DEBO CAMBIAR, DADO QUE BACKEND PERMITE NULL EN FOLIO.
 def safe_folio(case_id: int, obs: dict[str, Any], obs_index: int) -> str:
     existing = normalize_text(obs.get("folio"))
     if existing:

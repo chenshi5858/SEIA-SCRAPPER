@@ -17,6 +17,13 @@ Important backend constraints discovered from sea_backend-main:
 
 Project textual fields are resolved from analysis JSON and Excel metadata; no
 foreign-key mapping files are required.
+
+Flujo general del script:
+1) Carga artefactos de entrada (analysis/embeddings/excel).
+2) Asegura que exista cada proyecto en backend core.
+3) Crea observaciones asociadas a cada proyecto.
+4) Crea documentos, chunks y embeddings en backend docs.
+5) Guarda estado local para evitar duplicados en ejecuciones futuras.
 """
 
 from __future__ import annotations
@@ -67,20 +74,43 @@ STATUS_MAP = {
 
 # --- Utilidades básicas de fecha, URL y lectura/escritura ---
 def now_iso() -> str:
+    """Devuelve el instante actual en UTC en formato ISO con sufijo Z.
+
+    Se usa en reportes y metadatos de estado para dejar trazabilidad temporal.
+    """
+    # datetime.now(timezone.utc) fuerza reloj en UTC.
+    # replace convierte '+00:00' a 'Z' (misma semantica, formato mas compacto).
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def ensure_trailing_slash(url: str) -> str:
+    """Garantiza slash final en una URL base.
+
+    Es importante porque urljoin puede comportarse distinto cuando falta '/'.
+    """
+    # Limpia espacios y tolera None/valores vacios.
     text = str(url or "").strip()
     if not text:
+        # Si no hay URL, devuelve cadena vacia para que capas superiores decidan.
         return ""
+    # Si ya trae slash final se mantiene; si no, se agrega.
     return text if text.endswith("/") else text + "/"
 
 
 def absolutize_url(url: str, base_root: str) -> str:
+    """Convierte rutas relativas o absolutas "inconsistentes" en URL absoluta valida.
+
+    Casos que cubre:
+    - URL ya absoluta: la retorna, salvo ajuste de esquema http/https.
+    - Ruta absoluta '/api/...': la monta con host de base_root.
+    - Ruta relativa 'projects/': usa urljoin contra base_root.
+    """
+    # Normaliza entrada para evitar errores por None o espacios.
     text = str(url or "").strip()
     if not text:
         return ""
+
+    # Si ya es absoluta, solo se revisa si hay que corregir el esquema.
     if text.startswith("http://") or text.startswith("https://"):
         parsed_target = urlparse(text)
         parsed_base = urlparse(base_root)
@@ -92,72 +122,113 @@ def absolutize_url(url: str, base_root: str) -> str:
             and parsed_target.netloc == parsed_base.netloc
             and parsed_target.scheme != parsed_base.scheme
         ):
+            # Evita redirecciones 301/302 que a veces convierten POST en GET.
             return parsed_target._replace(scheme=parsed_base.scheme).geturl()
         return text
+
+    # Si la URL venia como path absoluto, se concatena con esquema+host del root.
     parsed = urlparse(base_root)
     if text.startswith("/"):
         return f"{parsed.scheme}://{parsed.netloc}{text}"
+
+    # Caso normal: path relativo (ej: 'projects/').
     return urljoin(base_root, text)
 
 
 def read_json(path: Path, default: Any) -> Any:
+    """Lee JSON desde disco y aplica fallback seguro ante errores.
+
+    Esto evita cortar la ejecucion por archivos ausentes o contenido invalido.
+    """
+    # Si el archivo no existe, retorna el valor por defecto.
     if not path.exists():
         return default
     try:
+        # Lee UTF-8 explicito para evitar problemas de codificacion.
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
+        # No levanta excepcion: mantiene flujo resiliente.
         return default
 
 
 def write_json(path: Path, payload: Any) -> None:
+    """Escribe JSON legible en disco asegurando directorio destino."""
+    # Crea directorio padre si no existe.
     path.parent.mkdir(parents=True, exist_ok=True)
+    # ensure_ascii=False permite conservar texto en espanol correctamente.
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 # --- Normalización de texto/tipos para robustecer payloads ---
 def norm_token(value: Any) -> str:
+    """Normaliza texto para comparaciones flexibles de etiquetas/campos.
+
+    Ejemplo: 'Fecha Informacion' -> 'fechainformacion'.
+    """
+    # NFKD separa letras de acentos para luego remover marcas diacriticas.
     text = unicodedata.normalize("NFKD", str(value or ""))
+    # Elimina acentos/diacriticos.
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    # Conserva solo [a-z0-9] para una clave canonica comparable.
     return re.sub(r"[^a-z0-9]+", "", text.lower())
 
 
 def normalize_text(value: Any) -> str:
+    """Convierte cualquier valor a string limpio, tratando nulos comunes como vacio."""
     if value is None:
         return ""
+    # str(...).strip() elimina espacios al inicio/final y soporta tipos no string.
     text = str(value).strip()
+    # Pandas suele usar 'nan'; tambien se limpia 'none'.
     if text.lower() in {"nan", "none"}:
         return ""
     return text
 
 
 def resolve_column(columns: list[str], *candidates: str) -> str | None:
+    """Busca una columna por nombre canonico entre posibles variantes.
+
+    Se usa para tolerar cambios de encabezados en Excel.
+    """
+    # Normaliza candidatos una sola vez para acelerar el loop.
     desired = {norm_token(candidate) for candidate in candidates}
     for column in columns:
+        # Si el nombre normalizado coincide, retorna el nombre real del archivo.
         if norm_token(column) in desired:
             return column
+    # Si no hay coincidencia, la capa superior decide fallback.
     return None
 
 
 def parse_int(value: Any) -> int | None:
+    """Convierte un valor potencialmente sucio a int, con fallback None."""
     text = normalize_text(value)
     if not text:
         return None
+    # Excel frecuentemente exporta IDs como '123.0'; se corrige a '123'.
     if re.fullmatch(r"\d+\.0+", text):
         text = text.split(".", 1)[0]
     try:
         return int(text)
     except Exception:
+        # No rompe flujo si viene algo no numerico.
         return None
 
 
 def parse_bool(value: Any, default: bool = False) -> bool:
+    """Interpreta banderas booleanas con variantes esp/ing."""
     text = norm_token(value)
     if not text:
         return default
+    # Lista explicita de tokens truthy aceptados por el pipeline.
     return text in {"si", "s", "yes", "true", "1", "on", "y"}
 
 
 def normalize_decimal_str(value: Any, default: str = "0.00") -> str:
+    """Normaliza numero a string decimal con 2 decimales.
+
+    Entrada sucia -> salida estable para backend (campo decimal textual).
+    """
     text = normalize_text(value)
     if not text:
         return default
@@ -172,6 +243,7 @@ def normalize_decimal_str(value: Any, default: str = "0.00") -> str:
         text = text.replace(",", ".")
 
     try:
+        # Convierte a float para normalizar formato y luego lo fija a 2 decimales.
         number = float(text)
         return f"{number:.2f}"
     except Exception:
@@ -179,6 +251,7 @@ def normalize_decimal_str(value: Any, default: str = "0.00") -> str:
 
 
 def normalize_backend_date(value: Any, default: str = "1970-01-01") -> str:
+    """Normaliza fechas a formato YYYY-MM-DD aceptado por backend."""
     text = normalize_text(value)
     if not text:
         return default
@@ -191,19 +264,26 @@ def normalize_backend_date(value: Any, default: str = "1970-01-01") -> str:
     ]
     for fmt in known_formats:
         try:
+            # Intenta parseo estricto por formatos conocidos primero.
             return datetime.strptime(text, fmt).strftime("%Y-%m-%d")
         except Exception:
             pass
 
     try:
+        # Fallback robusto con pandas para entradas menos estandar.
         return pd.to_datetime(text, dayfirst=True, errors="raise").strftime("%Y-%m-%d")
     except Exception:
         return default
 
 
 def normalize_backend_datetime(value: Any, fallback_date: Any = None) -> str:
+    """Normaliza fecha/hora a ISO-8601 UTC-like con sufijo Z.
+
+    Si no hay valor util, usa fallback_date; si tambien falla, usa now_iso().
+    """
     text = normalize_text(value)
     if not text:
+        # Si no hay datetime en observacion, se usa fecha de proyecto como respaldo.
         text = normalize_text(fallback_date)
 
     known_formats = [
@@ -215,28 +295,35 @@ def normalize_backend_datetime(value: Any, fallback_date: Any = None) -> str:
     for fmt in known_formats:
         try:
             dt = datetime.strptime(text, fmt)
+            # Mantiene precision del parseo original y agrega sufijo Z.
             return dt.isoformat() + "Z"
         except Exception:
             pass
 
     if text:
         try:
+            # Pandas cubre formatos no contemplados arriba.
             return pd.to_datetime(text, dayfirst=True, errors="raise").to_pydatetime().isoformat() + "Z"
         except Exception:
             pass
 
+    # Ultimo fallback: instante actual para no enviar vacio a backend.
     return now_iso()
 
 
 def normalize_status(value: Any) -> str:
+    """Mapea estado de proyecto a enum canonico del backend."""
     text = normalize_text(value)
     if not text:
+        # default conservador cuando no viene estado.
         return "approved"
     key = normalize_text(text).lower()
+    # Busca primero por texto "tal cual" y luego por token normalizado.
     return STATUS_MAP.get(key, STATUS_MAP.get(norm_token(text), "approved"))
 
 
 def normalize_presentation_type(value: Any) -> str:
+    """Normaliza tipo de presentacion al subconjunto admitido por backend."""
     text = normalize_text(value).upper()
     if text in {"EIA", "SEIA-EIA", "EIA-SEIA"}:
         return "EIA"
@@ -248,30 +335,47 @@ def normalize_presentation_type(value: Any) -> str:
 # Construye un folio determinístico cuando no viene uno explícito en la observación.
 # DEBO CAMBIAR, DADO QUE BACKEND PERMITE NULL EN FOLIO.
 def safe_folio(case_id: int, obs: dict[str, Any], obs_index: int) -> str:
+    """Genera folio estable cuando no viene en la observacion original.
+
+    Nota: hoy backend permite null en folio, pero esta funcion mantiene
+    compatibilidad historica con ejecuciones anteriores y la deduplicacion.
+    """
     existing = normalize_text(obs.get("folio"))
     if existing:
+        # Respeta folio original, recortado al maximo permitido por backend.
         return existing[:255]
 
     url_doc = normalize_text(obs.get("URL_doc"))
     if url_doc:
+        # Si hay URL de documento, usa su ultimo segmento como parte del folio.
         fragment = url_doc.rstrip("/").split("/")[-1]
         fragment = re.sub(r"[^a-zA-Z0-9_.-]", "_", fragment)
         if fragment:
             return f"{case_id}-{fragment}"[:255]
 
+    # Fallback final deterministico basado en indice de observacion.
     return f"{case_id}-obs-{obs_index:04d}"[:255]
 
 
 def sha1_text(value: str) -> str:
+    """Devuelve hash SHA1 hexadecimal para firmas de deduplicacion."""
     return hashlib.sha1(value.encode("utf-8", errors="ignore")).hexdigest()
 
 
 def find_latest_file(base_dir: Path, prefix: str, suffix: str) -> Path | None:
+    """Busca el archivo mas reciente por orden lexicografico prefijo+sufijo.
+
+    Con nombres timestampados (YYYYMMDD_HHMMSS), este orden coincide con cronologia.
+    """
     matches = sorted(base_dir.glob(f"{prefix}*{suffix}"))
     return matches[-1] if matches else None
 
 
 def build_observation_signature(case_id: int, payload: dict[str, Any]) -> str:
+    """Construye firma estable para evitar subir observaciones duplicadas.
+
+    Se incluyen campos que definen semanticamente la observacion.
+    """
     parts = [
         str(case_id),
         normalize_text(payload.get("folio")),
@@ -286,13 +390,26 @@ def build_observation_signature(case_id: int, payload: dict[str, Any]) -> str:
 
 
 def build_chunk_state_key(bucket_key: str, chunk_index: int, chunk_strategy: str) -> str:
+    """Genera clave estable de chunk para almacenamiento en estado local."""
     return f"{bucket_key}|{chunk_index}|{chunk_strategy}"
 
 
 # Estado local para reanudar ejecuciones sin duplicar proyectos/docs/chunks/observaciones.
 class UploadState:
+    """Persistencia local de IDs ya subidos para ejecuciones idempotentes.
+
+    Estructura esperada en JSON:
+    - projects: case_id -> project_id backend
+    - documents: bucket_key -> document_id backend
+    - chunks: bucket_key|idx|strategy -> chunk_id backend
+    - observations: signature -> observation_id backend
+    - meta: datos auxiliares de la ultima corrida
+    """
+
     def __init__(self, path: Path):
+        # Ruta absoluta del archivo state.
         self.path = path
+        # Si no existe/corrupto, crea estructura base vacia.
         payload = read_json(
             path,
             {
@@ -303,6 +420,7 @@ class UploadState:
                 "meta": {},
             },
         )
+        # Fuerza tipos para evitar inconsistencias si el state fue editado manualmente.
         self.projects: dict[str, int] = {str(k): int(v) for k, v in payload.get("projects", {}).items()}
         self.documents: dict[str, int] = {str(k): int(v) for k, v in payload.get("documents", {}).items()}
         self.chunks: dict[str, int] = {str(k): int(v) for k, v in payload.get("chunks", {}).items()}
@@ -310,6 +428,7 @@ class UploadState:
         self.meta: dict[str, Any] = dict(payload.get("meta", {}))
 
     def save(self) -> None:
+        """Vuelca estado actual a disco agregando updated_at."""
         payload = {
             "projects": self.projects,
             "documents": self.documents,
@@ -324,6 +443,8 @@ class UploadState:
 
 
 class BackendClient:
+    """Cliente HTTP minimalista para APIs core/docs con descubrimiento de endpoints."""
+
     def __init__(
         self,
         core_root: str,
@@ -334,12 +455,16 @@ class BackendClient:
         retries: int = 2,
         retry_sleep: float = 1.5,
     ):
+        # Normaliza roots para que urljoin se comporte de forma predecible.
         self.core_root = ensure_trailing_slash(core_root)
         self.docs_root = ensure_trailing_slash(docs_root)
+
+        # Parametros de robustez HTTP.
         self.timeout = max(int(timeout), 1)
         self.retries = max(int(retries), 0)
         self.retry_sleep = max(float(retry_sleep), 0.1)
 
+        # Session reusa conexion TCP y headers por defecto.
         self.session = requests.Session()
         self.session.headers.update(
             {
@@ -349,12 +474,14 @@ class BackendClient:
             }
         )
         if auth_token:
+            # Agrega auth solo cuando el usuario entrega token.
             self.session.headers["Authorization"] = f"{auth_scheme.strip()} {auth_token.strip()}"
 
         # Descubre endpoints desde la raíz de cada API para no acoplarse a rutas fijas.
         self.core_endpoints = self._discover_root(self.core_root)
         self.docs_endpoints = self._discover_root(self.docs_root)
 
+        # Toma endpoint descubierto o cae a ruta conocida por convencion.
         self.projects_create_url = absolutize_url(
             str(self.core_endpoints.get("projects_create") or urljoin(self.core_root, "projects/")),
             self.core_root,
@@ -362,11 +489,13 @@ class BackendClient:
         self.project_detail_pattern = str(
             self.core_endpoints.get("project_detail") or "/api/core/projects/<case_id>/"
         )
+        # Endpoint para crear observaciones en core.
         self.observations_create_url = absolutize_url(
             str(self.core_endpoints.get("observations_create") or urljoin(self.core_root, "observations/")),
             self.core_root,
         )
 
+        # Endpoints de docs: documento, chunk y embedding.
         self.documents_create_url = absolutize_url(
             str(self.docs_endpoints.get("documents_create") or urljoin(self.docs_root, "documents/")),
             self.docs_root,
@@ -385,6 +514,7 @@ class BackendClient:
         )
 
     def _discover_root(self, root_url: str) -> dict[str, Any]:
+        """Intenta descubrir endpoints navegando la raiz de la API."""
         # Algunas APIs exponen un índice JSON en la raíz con enlaces a endpoints.
         try:
             response = self._request("GET", root_url)
@@ -393,18 +523,23 @@ class BackendClient:
                 if isinstance(payload, dict):
                     return payload
         except Exception:
+            # Si discovery falla, se usa fallback de rutas estaticas.
             pass
         return {}
 
     def _request(self, method: str, url: str, **kwargs: Any) -> requests.Response:
+        """Ejecuta request con reintentos solo para errores transitorios."""
         # Retry simple con backoff lineal para errores transitorios HTTP.
         last_response: requests.Response | None = None
         for attempt in range(self.retries + 1):
+            # timeout se define a nivel de cliente para todas las llamadas.
             response = self.session.request(method=method, url=url, timeout=self.timeout, **kwargs)
             last_response = response
             if response.status_code not in {429, 500, 502, 503, 504}:
+                # Cualquier otro status se considera "respuesta final".
                 return response
             if attempt < self.retries:
+                # Backoff lineal: 1x, 2x, 3x ...
                 time.sleep(self.retry_sleep * (attempt + 1))
 
         if last_response is None:
@@ -412,43 +547,56 @@ class BackendClient:
         return last_response
 
     def _json_or_text(self, response: requests.Response) -> Any:
+        """Parsea JSON cuando se puede; si no, retorna texto crudo."""
         try:
             return response.json()
         except Exception:
             return {"raw": response.text}
 
     def get_project(self, case_id: int) -> tuple[int, Any]:
+        """Consulta proyecto por case_id usando el patron publicado por core."""
         pattern = self.project_detail_pattern
         if "<case_id>" in pattern:
             endpoint = pattern.replace("<case_id>", str(case_id))
         else:
+            # Fallback si el discovery no incluyo patron.
             endpoint = urljoin(self.core_root, f"projects/{case_id}/")
         url = absolutize_url(endpoint, self.core_root)
         response = self._request("GET", url)
         return response.status_code, self._json_or_text(response)
 
     def create_project(self, payload: dict[str, Any]) -> tuple[int, Any]:
+        """Crea proyecto en core/projects."""
         response = self._request("POST", self.projects_create_url, json=payload)
         return response.status_code, self._json_or_text(response)
 
     def create_observation(self, payload: dict[str, Any]) -> tuple[int, Any]:
+        """Crea observacion en core/observations."""
         response = self._request("POST", self.observations_create_url, json=payload)
         return response.status_code, self._json_or_text(response)
 
     def create_document(self, payload: dict[str, Any]) -> tuple[int, Any]:
+        """Crea documento en docs/documents."""
         response = self._request("POST", self.documents_create_url, json=payload)
         return response.status_code, self._json_or_text(response)
 
     def create_chunk(self, payload: dict[str, Any]) -> tuple[int, Any]:
+        """Crea chunk en docs/document-chunks."""
         response = self._request("POST", self.document_chunks_create_url, json=payload)
         return response.status_code, self._json_or_text(response)
 
     def create_embedding(self, payload: dict[str, Any]) -> tuple[int, Any]:
+        """Crea/actualiza embedding en docs/document-chunk-embeddings."""
         response = self._request("POST", self.document_chunk_embeddings_create_url, json=payload)
         return response.status_code, self._json_or_text(response)
 
     def list_project_chunks(self, case_id: int) -> tuple[int, list[dict[str, Any]] | Any]:
+        """Lista chunks de un proyecto para recuperar IDs cuando hay duplicados.
+
+        Soporta respuestas tipo lista plana o paginada con clave "results".
+        """
         endpoint = self.project_document_chunks_pattern
+        # Soporta distintos formatos de placeholders segun backend deployado.
         if "2129640748" in endpoint:
             endpoint = endpoint.replace("2129640748", str(case_id))
         elif "<case_id>" in endpoint:
@@ -461,6 +609,7 @@ class BackendClient:
         url = absolutize_url(endpoint, self.docs_root)
         response = self._request("GET", url)
         payload = self._json_or_text(response)
+        # Unifica retorno para simplificar consumo en capas superiores.
         if isinstance(payload, list):
             return response.status_code, payload
         if isinstance(payload, dict) and isinstance(payload.get("results"), list):
@@ -471,6 +620,7 @@ class BackendClient:
 @dataclass
 class ProjectRecord:
     # Estructura normalizada para crear/actualizar proyectos en core/projects.
+    # Cada campo corresponde al contrato del endpoint de backend.
     case_id: int
     project_url: str
     name: str
@@ -487,17 +637,24 @@ class ProjectRecord:
 
 
 def load_excel_projects_index(excel_path: Path) -> dict[int, dict[str, Any]]:
+    """Carga hoja 'Proyectos' y devuelve indice por case_id.
+
+    La resolucion de columnas usa nombres "canonicos" para soportar variantes.
+    """
     # Indexa la hoja "Proyectos" por case_id y resuelve columnas con nombres variables.
     if not excel_path.exists():
         return {}
 
+    # Lee solo la hoja relevante para evitar ruido de otras pestañas.
     df = pd.read_excel(excel_path, sheet_name="Proyectos")
     columns = list(df.columns)
 
+    # Campo minimo para poder indexar registros.
     id_col = resolve_column(columns, "idexpediente")
     if id_col is None:
         return {}
 
+    # Mapa de salida (clave backend) -> columna detectada en Excel.
     mapping = {
         "project_url": resolve_column(columns, "urlproyectoparticipacionciudadana", "urlproyecto"),
         "name": resolve_column(columns, "nombredelproyecto"),
@@ -520,12 +677,15 @@ def load_excel_projects_index(excel_path: Path) -> dict[int, dict[str, Any]]:
     }
 
     index: dict[int, dict[str, Any]] = {}
+    # Recorre cada fila y la proyecta a un dict compacto por case_id.
     for _, row in df.iterrows():
         case_id = parse_int(row.get(id_col))
         if case_id is None:
+            # Sin ID no puede relacionarse con proyecto backend.
             continue
         row_data: dict[str, Any] = {}
         for key, col in mapping.items():
+            # Si una columna no fue encontrada, deja string vacio para fallback posterior.
             row_data[key] = row.get(col) if col else ""
         index[case_id] = row_data
 
@@ -533,6 +693,7 @@ def load_excel_projects_index(excel_path: Path) -> dict[int, dict[str, Any]]:
 
 
 def build_project_lookup_from_analysis(analysis_projects: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """Genera lookup case_id -> proyecto desde JSON de analisis."""
     # Lookup rápido por case_id para mezclar metadata del JSON de análisis.
     lookup: dict[int, dict[str, Any]] = {}
     for project in analysis_projects:
@@ -548,19 +709,26 @@ def merge_project_data(
     analysis_project: dict[str, Any] | None,
     excel_project: dict[str, Any] | None,
 ) -> ProjectRecord:
+    """Fusiona metadata de proyecto desde analisis y Excel en un registro canonico.
+
+    Regla principal: prioriza Excel; si falta un dato, usa analisis.
+    """
     # Prioriza Excel (normalmente más estructurado) y cae a análisis cuando falta dato.
     analysis_project = analysis_project or {}
     excel_project = excel_project or {}
 
+    # URL y nombre: preferencia por fuente Excel.
     project_url = normalize_text(excel_project.get("project_url")) or normalize_text(analysis_project.get("url"))
     name = normalize_text(excel_project.get("name")) or normalize_text(analysis_project.get("nombre"))
 
+    # Tipo de presentacion se normaliza al enum permitido por backend.
     presentation_type = normalize_presentation_type(
         normalize_text(excel_project.get("presentation_type"))
         or normalize_text(analysis_project.get("tipo_presentacion"))
         or normalize_text(analysis_project.get("presentation_type"))
     )
 
+    # Campos textuales base requeridos/esperados por backend.
     region = normalize_text(excel_project.get("region")) or normalize_text(analysis_project.get("region"))
     commune = normalize_text(excel_project.get("commune")) or normalize_text(analysis_project.get("comuna"))
     project_type_code = normalize_text(excel_project.get("project_type_code")) or normalize_text(analysis_project.get("tipo_proyecto"))
@@ -569,8 +737,10 @@ def merge_project_data(
         or normalize_text(analysis_project.get("regulacion"))
         or normalize_text(analysis_project.get("regulation_code"))
     )
+    # Titular tiene fallback final a literal 'SEIA' para evitar vacios.
     holder = normalize_text(excel_project.get("holder")) or normalize_text(analysis_project.get("titular")) or "SEIA"
 
+    # Numeric/date/status se normalizan al formato contrato backend.
     investment_mmusd = normalize_decimal_str(excel_project.get("investment_mmusd") or analysis_project.get("inversion_mmusd"), default="0.00")
     submitted_at = normalize_backend_date(
         excel_project.get("submitted_at")
@@ -584,6 +754,7 @@ def merge_project_data(
         default=False,
     )
 
+    # Retorna estructura fuertemente tipada para evitar errores de claves sueltas.
     return ProjectRecord(
         case_id=case_id,
         project_url=project_url,
@@ -602,6 +773,7 @@ def merge_project_data(
 
 
 def parse_case_ids(analysis_projects: list[dict[str, Any]], embedding_docs: list[dict[str, Any]]) -> list[int]:
+    """Extrae y unifica case_id desde proyectos analizados y documentos embeddings."""
     # Une IDs de proyecto presentes en ambos artefactos (análisis + embeddings).
     case_ids: set[int] = set()
     for project in analysis_projects:
@@ -610,11 +782,13 @@ def parse_case_ids(analysis_projects: list[dict[str, Any]], embedding_docs: list
             case_ids.add(case_id)
 
     for doc in embedding_docs:
+        # Cada documento trae su payload de creacion con project_case_id.
         payload = doc.get("documents_create_payload", {}) if isinstance(doc, dict) else {}
         case_id = parse_int(payload.get("project_case_id"))
         if case_id is not None:
             case_ids.add(case_id)
 
+    # Orden estable para ejecuciones reproducibles y logs legibles.
     return sorted(case_ids)
 
 
@@ -626,6 +800,7 @@ def recover_chunk_id_from_cache(
     expected_text: str,
 ) -> int | None:
     # Recupera chunk_id por coincidencia de documento + índice + estrategia (+ prefijo de texto).
+    # Se compara prefijo para evitar costo/fragilidad de comparar textos completos muy largos.
     expected_prefix = normalize_text(expected_text)[:200]
 
     for chunk in chunks_cache:
@@ -637,6 +812,7 @@ def recover_chunk_id_from_cache(
             continue
         chunk_text_prefix = normalize_text(chunk.get("text"))[:200]
         if expected_prefix and chunk_text_prefix and expected_prefix != chunk_text_prefix:
+            # Si ambos prefijos existen y no coinciden, se descarta.
             continue
         chunk_id = parse_int(chunk.get("id"))
         if chunk_id is not None:
@@ -648,6 +824,14 @@ def recover_document_id_from_chunks(
     chunks_cache: list[dict[str, Any]],
     chunk_templates: list[dict[str, Any]],
 ) -> int | None:
+    """Intenta deducir document_id existente comparando templates de chunks.
+
+    Estrategia:
+    - Toma hasta 3 templates de chunks esperados.
+    - Busca coincidencias en chunks listados del proyecto.
+    - Puntua document_id por cantidad de matches.
+    - Si hay empate, no elige para evitar falsos positivos.
+    """
     # Heurística de recuperación: puntúa documento por coincidencias de los primeros chunks.
     if not chunks_cache or not chunk_templates:
         return None
@@ -655,6 +839,7 @@ def recover_document_id_from_chunks(
     score_by_document: dict[int, int] = {}
 
     for template in chunk_templates[:3]:
+        # Solo usa primeros chunks para reducir costo y mantener buen poder discriminante.
         chunk_create = template.get("document_chunk_create_payload_template", {})
         expected_index = parse_int(chunk_create.get("chunk_index"))
         expected_strategy = normalize_text(chunk_create.get("chunk_strategy"))
@@ -676,6 +861,7 @@ def recover_document_id_from_chunks(
             document_id = parse_int(chunk.get("document"))
             if document_id is None:
                 continue
+            # Suma puntos al documento que coincide con este template.
             score_by_document[document_id] = score_by_document.get(document_id, 0) + 1
 
     if not score_by_document:
@@ -694,6 +880,7 @@ def recover_document_id_from_chunks(
 
 
 def build_project_payload(record: ProjectRecord) -> dict[str, Any]:
+    """Convierte ProjectRecord a payload final para core/projects."""
     # Payload exacto esperado por endpoint core/projects.
     return {
         "case_id": record.case_id,
@@ -719,14 +906,18 @@ def build_observation_payload(
     observation: dict[str, Any],
     obs_index: int,
 ) -> dict[str, Any]:
+    """Construye payload de observacion aplicando defaults y limpieza de campos."""
     # Normaliza campos opcionales y arma una observación consistente para el backend.
+    # Emisor: prioriza remitente de observacion; fallback a titular del proyecto.
     issuer = normalize_text(observation.get("sender")) or normalize_text(project_holder) or "SEIA"
     recipient = normalize_text(observation.get("addressee"))
 
+    # Contenido: intenta resumen, luego contenido completo, luego texto de respaldo.
     content = normalize_text(observation.get("content_summary")) or normalize_text(observation.get("content"))
     if not content:
         content = "No se pudo extraer contenido de observacion"
 
+    # Respuesta: prioriza expediente; evita duplicar si coincide con answer_ice.
     answer_ice = normalize_text(observation.get("answer_ice"))
     answer_exp = normalize_text(observation.get("answer_expediente"))
     answer_generic = normalize_text(observation.get("answer"))
@@ -734,7 +925,9 @@ def build_observation_payload(
     if answer == answer_ice:
         answer = ""
 
+    # Fecha/hora de recepcion con fallback a fecha del proyecto.
     received_at = normalize_backend_datetime(observation.get("date"), fallback_date=project_submitted_at)
+    # Folio deterministico para identificacion y trazabilidad.
     folio = safe_folio(case_id, observation, obs_index)
 
     return {
@@ -750,12 +943,14 @@ def build_observation_payload(
 
 
 def limit_list(items: list[Any], limit: int | None) -> list[Any]:
+    """Aplica limite defensivo a listas segun parametros CLI --max-*."""
     # Utilidad para --max-* sin duplicar lógica en cada flujo.
     if limit is None:
         return items
     try:
         parsed = max(int(limit), 0)
     except Exception:
+        # Si limit viene invalido, no recorta para no ocultar datos por error de parseo.
         return items
     if parsed == 0:
         return []
@@ -763,6 +958,7 @@ def limit_list(items: list[Any], limit: int | None) -> list[Any]:
 
 
 def parser() -> argparse.ArgumentParser:
+    """Define interfaz CLI completa del script de carga."""
     # Define CLI para elegir fuentes de datos, límites, reintentos y modo dry-run.
     p = argparse.ArgumentParser(description="Upload SEIA artifacts to backend core/docs APIs")
 
@@ -795,51 +991,73 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    """Orquesta toda la carga de artefactos hacia backend core/docs.
+
+    El flujo esta pensado para poder re-ejecutarse de forma segura:
+    - Reusa IDs guardados en state.
+    - Tolera faltantes de archivos opcionales.
+    - Permite dry-run para validar payloads sin POST.
+    """
     # Punto de entrada: carga insumos, asegura proyectos y luego sube observaciones/docs.
+    # Carga variables de entorno desde .env si existe.
     load_dotenv()
+    # Parsea argumentos CLI una sola vez al inicio.
     args = parser().parse_args()
 
+    # Directorio donde vive este script (referencia para artefactos por defecto).
     base_dir = Path(__file__).resolve().parent
 
     # 1) Resolver rutas de entrada (o elegir los artefactos más recientes por prefijo).
     analysis_path = Path(args.analysis_json).resolve() if args.analysis_json else find_latest_file(base_dir, "analisis_observaciones_", ".json")
     if analysis_path is None or not analysis_path.exists():
+        # Analysis es obligatorio para operar.
         raise FileNotFoundError("No analysis JSON found. Provide --analysis-json.")
 
+    # Embeddings es opcional (solo necesario para docs/chunks/embeddings).
     if args.embeddings_json:
         embeddings_path = Path(args.embeddings_json).resolve()
     else:
         embeddings_path = find_latest_file(base_dir, "payload_embeddings_backend_", ".json")
 
+    # Si se indico ruta pero no existe, se desactiva seccion docs de forma segura.
     if embeddings_path is not None and not embeddings_path.exists():
         embeddings_path = None
 
+    # Excel puede venir absoluto o relativo al cwd/script.
     excel_candidate = Path(args.excel)
     if excel_candidate.is_absolute():
         excel_path = excel_candidate.resolve()
     else:
+        # Primero intenta relativo al directorio actual.
         excel_path = (Path.cwd() / excel_candidate).resolve()
         if not excel_path.exists():
+            # Fallback: relativo al directorio del script.
             script_relative = (base_dir / excel_candidate).resolve()
             if script_relative.exists():
                 excel_path = script_relative
     if not excel_path.exists():
+        # Sin Excel se puede seguir: se usara solo metadata de analysis.
         print(f"[WARN] Excel not found at {excel_path}. Project payloads will rely on analysis JSON only.")
 
     # 2) Cargar datasets principales.
+    # Lee analysis; si hay error de parseo devuelve {} por diseno de read_json.
     analysis_payload = read_json(analysis_path, {})
     analysis_projects = analysis_payload.get("projects", []) if isinstance(analysis_payload, dict) else []
     if not isinstance(analysis_projects, list):
+        # Defensa extra ante estructuras inesperadas.
         analysis_projects = []
 
+    # Lee embeddings; si no hay archivo queda {} y luego lista vacia.
     embeddings_payload = read_json(embeddings_path, {}) if embeddings_path else {}
     embedding_documents = embeddings_payload.get("documents", []) if isinstance(embeddings_payload, dict) else []
     if not isinstance(embedding_documents, list):
         embedding_documents = []
 
+    # Indices auxiliares para acceso rapido por case_id.
     excel_projects_index = load_excel_projects_index(excel_path) if excel_path.exists() else {}
     analysis_project_lookup = build_project_lookup_from_analysis(analysis_projects)
 
+    # Normaliza ubicacion de state para soportar default, relativo o absoluto.
     state_arg = normalize_text(args.state_path)
     if not state_arg or state_arg == "backend_upload_state.json":
         state_path = (base_dir / "backend_upload_state.json").resolve()
@@ -862,6 +1080,7 @@ def main() -> None:
         retries=args.retries,
     )
 
+    # Muestra endpoints efectivos (util para debug de discovery/fallback).
     print("=== Endpoint Discovery ===")
     print(f"core projects create: {client.projects_create_url}")
     print(f"core observations create: {client.observations_create_url}")
@@ -870,6 +1089,7 @@ def main() -> None:
     print(f"docs embeddings create: {client.document_chunk_embeddings_create_url}")
 
     # 4) Reporte acumulado con contadores/errores por etapa.
+    # Este reporte se persiste al final en JSON para auditoria de la corrida.
     report: dict[str, Any] = {
         "started_at": now_iso(),
         "inputs": {
@@ -915,17 +1135,21 @@ def main() -> None:
     }
 
     case_ids = parse_case_ids(analysis_projects, embedding_documents)
+    # Aplica --max-projects si se definio.
     case_ids = limit_list(case_ids, args.max_projects)
 
+    # Set de proyectos confirmados (existentes o creados) para pasos dependientes.
     ensured_projects: set[int] = set()
 
     print("\n=== Ensure Projects ===")
     # 5) Garantiza existencia de proyectos antes de cargar entidades dependientes.
     for case_id in case_ids:
+        # Primero intenta leer el proyecto: si existe, no lo recrea.
         status_code, payload = client.get_project(case_id)
         if status_code == 200 and isinstance(payload, dict):
             project_pk = parse_int(payload.get("id"))
             if project_pk is not None:
+                # Guarda ID para reuso futuro en state.
                 state.projects[str(case_id)] = project_pk
             ensured_projects.add(case_id)
             report["projects"]["existing"] += 1
@@ -933,16 +1157,19 @@ def main() -> None:
             continue
 
         if args.skip_projects:
+            # Si usuario pidio saltar creacion, solo registra y continua.
             report["projects"]["skipped"] += 1
             print(f"[SKIP] project missing case_id={case_id} (skip-projects enabled)")
             continue
 
+        # Fusiona metadata desde analysis + excel para construir payload completo.
         merged = merge_project_data(
             case_id=case_id,
             analysis_project=analysis_project_lookup.get(case_id),
             excel_project=excel_projects_index.get(case_id),
         )
 
+        # Validacion previa de campos que backend exige para crear proyecto.
         missing_fields: list[str] = []
         if not normalize_text(merged.commune):
             missing_fields.append("commune")
@@ -968,11 +1195,13 @@ def main() -> None:
         project_payload = build_project_payload(merged)
 
         if args.dry_run:
+            # En dry-run no hay POST, pero se marca como "habria sido creado".
             ensured_projects.add(case_id)
             report["projects"]["created"] += 1
             print(f"[DRY] would create project case_id={case_id}")
             continue
 
+        # Crea proyecto real en backend.
         create_status, create_payload = client.create_project(project_payload)
         if create_status in {200, 201} and isinstance(create_payload, dict):
             project_pk = parse_int(create_payload.get("id"))
@@ -982,6 +1211,7 @@ def main() -> None:
             report["projects"]["created"] += 1
             print(f"[OK] project created case_id={case_id}")
         else:
+            # Guarda detalle del error para inspeccion posterior en reporte JSON.
             report["projects"]["failed"] += 1
             report["projects"]["errors"].append(
                 {
@@ -997,15 +1227,19 @@ def main() -> None:
     if args.skip_observations:
         print("[SKIP] observations upload disabled")
     else:
+        # Contador global para respetar --max-observations entre todos los proyectos.
         uploaded_observation_count = 0
         for project in analysis_projects:
             case_id = parse_int(project.get("id"))
             if case_id is None:
+                # Registro invalido en origen.
                 continue
             if case_id not in ensured_projects:
+                # No intenta subir observaciones huérfanas sin proyecto en backend.
                 report["observations"]["skipped_missing_project"] += len(project.get("observations", []) or [])
                 continue
 
+            # Recalcula merge por proyecto para tener holder/fechas normalizadas.
             merged = merge_project_data(
                 case_id=case_id,
                 analysis_project=project,
@@ -1018,8 +1252,10 @@ def main() -> None:
 
             for obs_index, observation in enumerate(observations, start=1):
                 if args.max_observations is not None and uploaded_observation_count >= args.max_observations:
+                    # Corta solo el loop de observaciones del proyecto actual.
                     break
 
+                # Construye payload canonico.
                 payload = build_observation_payload(
                     case_id=case_id,
                     project_holder=merged.holder,
@@ -1031,10 +1267,12 @@ def main() -> None:
                 signature = build_observation_signature(case_id, payload)
                 existing_observation_id = parse_int(state.observations.get(signature))
                 if existing_observation_id is not None and existing_observation_id > 0:
+                    # Ya fue subida en corrida previa (segun state).
                     report["observations"]["skipped_by_state"] += 1
                     continue
 
                 if args.dry_run:
+                    # -1 marca "simulado" en dry-run.
                     state.observations[signature] = -1
                     report["observations"]["created"] += 1
                     uploaded_observation_count += 1
@@ -1045,10 +1283,12 @@ def main() -> None:
                 if obs_status in {200, 201} and isinstance(obs_response, dict):
                     obs_id = parse_int(obs_response.get("id"))
                     if obs_id is not None:
+                        # Guarda firma -> id para no duplicar en futuras corridas.
                         state.observations[signature] = obs_id
                     report["observations"]["created"] += 1
                     uploaded_observation_count += 1
                 else:
+                    # Registra payload + respuesta para diagnostico preciso.
                     report["observations"]["failed"] += 1
                     report["observations"]["errors"].append(
                         {
@@ -1067,11 +1307,14 @@ def main() -> None:
     elif not embedding_documents:
         print("[SKIP] no embeddings JSON documents found")
     else:
+        # Cache de chunks por proyecto para reducir llamadas repetidas al endpoint list.
         project_chunks_cache: dict[int, list[dict[str, Any]]] = {}
+        # Permite limitar procesamiento total de documentos con --max-documents.
         documents_iter = limit_list(embedding_documents, args.max_documents)
 
         for doc_idx, document in enumerate(documents_iter, start=1):
             if not isinstance(document, dict):
+                # Item mal formado en JSON.
                 continue
 
             document_payload = document.get("documents_create_payload", {})
@@ -1080,6 +1323,7 @@ def main() -> None:
 
             case_id = parse_int(document_payload.get("project_case_id"))
             if case_id is None:
+                # Sin case_id no se puede asociar documento.
                 report["documents"]["failed"] += 1
                 report["documents"]["errors"].append(
                     {
@@ -1090,6 +1334,7 @@ def main() -> None:
                 continue
 
             if case_id not in ensured_projects:
+                # Evita subir documento sin proyecto asegurado en backend.
                 report["documents"]["failed"] += 1
                 report["documents"]["errors"].append(
                     {
@@ -1102,6 +1347,7 @@ def main() -> None:
 
             bucket_key = normalize_text(document_payload.get("bucket_key"))
             if not bucket_key:
+                # bucket_key se usa como identidad estable del documento.
                 report["documents"]["failed"] += 1
                 report["documents"]["errors"].append(
                     {
@@ -1115,18 +1361,22 @@ def main() -> None:
             local_document_ref = normalize_text(document.get("local_document_ref"))
             print(f"[DOC {doc_idx}/{len(documents_iter)}] case_id={case_id} ref={local_document_ref}")
 
+            # Intento 1: recuperar document_id desde state (corridas previas).
             document_id = parse_int(state.documents.get(bucket_key))
             if document_id is not None and document_id <= 0:
+                # -1 indica simulacion de dry-run anterior; no sirve como ID real.
                 document_id = None
             if document_id is not None:
                 report["documents"]["reused_from_state"] += 1
             else:
                 if args.dry_run:
+                    # Simula creacion y guarda marcador en state.
                     document_id = -1
                     state.documents[bucket_key] = document_id
                     report["documents"]["created"] += 1
                     print(f"  [DRY] would create document bucket_key={bucket_key}")
                 else:
+                    # Intento 2: crear documento real via API.
                     doc_status, doc_response = client.create_document(document_payload)
                     if doc_status in {200, 201} and isinstance(doc_response, dict):
                         parsed_doc_id = parse_int(doc_response.get("id"))
@@ -1139,6 +1389,7 @@ def main() -> None:
                         # Si falla crear documento (p.ej. bucket_key duplicado), intenta recuperarlo por chunks.
                         chunk_templates = document.get("chunks", []) if isinstance(document.get("chunks"), list) else []
                         if case_id not in project_chunks_cache:
+                            # Trae lista de chunks una vez por proyecto y la cachea.
                             list_status, list_payload = client.list_project_chunks(case_id)
                             if list_status == 200 and isinstance(list_payload, list):
                                 project_chunks_cache[case_id] = list_payload
@@ -1150,6 +1401,7 @@ def main() -> None:
                             chunk_templates,
                         )
                         if recovered_doc_id is not None:
+                            # Recuperacion exitosa: reusa documento ya existente.
                             document_id = recovered_doc_id
                             state.documents[bucket_key] = recovered_doc_id
                             report["documents"]["recovered_from_chunks"] += 1
@@ -1169,6 +1421,7 @@ def main() -> None:
                             continue
 
             if document_id is None:
+                # Si no hay ID de documento, no se puede crear chunks/embeddings.
                 report["documents"]["failed"] += 1
                 report["documents"]["errors"].append(
                     {
@@ -1184,22 +1437,27 @@ def main() -> None:
 
             if case_id not in project_chunks_cache:
                 if args.dry_run:
+                    # En dry-run no se consulta backend; cache vacia local.
                     project_chunks_cache[case_id] = []
                 else:
+                    # Carga inicial de chunks existentes para recuperaciones de IDs.
                     list_status, list_payload = client.list_project_chunks(case_id)
                     project_chunks_cache[case_id] = list_payload if (list_status == 200 and isinstance(list_payload, list)) else []
 
+            # Referencia corta para no hacer dict.get repetidamente.
             chunks_cache = project_chunks_cache.get(case_id, [])
 
             for chunk in chunks:
                 chunk_create = chunk.get("document_chunk_create_payload_template", {})
                 embedding_create = chunk.get("document_chunk_embedding_create_payload_template", {})
 
+                # Campos minimos que identifican un chunk.
                 chunk_index = parse_int(chunk_create.get("chunk_index"))
                 chunk_strategy = normalize_text(chunk_create.get("chunk_strategy")) or "char-window-overlap"
                 chunk_text = normalize_text(chunk_create.get("text"))
 
                 if chunk_index is None or not chunk_text:
+                    # Sin indice o texto el chunk no es utilizable.
                     report["chunks"]["failed"] += 1
                     report["chunks"]["errors"].append(
                         {
@@ -1217,8 +1475,10 @@ def main() -> None:
                     chunk_id = None
 
                 if chunk_id is not None:
+                    # Reuso directo desde state.
                     report["chunks"]["reused_from_state"] += 1
                 else:
+                    # Payload de creacion de chunk.
                     create_payload = {
                         "document_id": document_id,
                         "chunk_index": chunk_index,
@@ -1229,10 +1489,12 @@ def main() -> None:
                     }
 
                     if args.dry_run:
+                        # Marca simulacion de chunk sin POST real.
                         chunk_id = -1
                         state.chunks[state_key] = chunk_id
                         report["chunks"]["created"] += 1
                     else:
+                        # Intento primario de creacion.
                         chunk_status, chunk_response = client.create_chunk(create_payload)
                         if chunk_status in {200, 201} and isinstance(chunk_response, dict):
                             parsed_chunk_id = parse_int(chunk_response.get("id"))
@@ -1244,6 +1506,7 @@ def main() -> None:
                             if isinstance(chunk_response, dict):
                                 chunks_cache.append(chunk_response)
                         else:
+                            # Intento secundario: recuperar chunk existente en cache listada.
                             recovered_chunk_id = recover_chunk_id_from_cache(
                                 chunks_cache,
                                 document_id=document_id,
@@ -1256,6 +1519,7 @@ def main() -> None:
                                 state.chunks[state_key] = recovered_chunk_id
                                 report["chunks"]["recovered_from_list"] += 1
                             else:
+                                # Si no se pudo crear ni recuperar, se registra error y sigue.
                                 report["chunks"]["failed"] += 1
                                 report["chunks"]["errors"].append(
                                     {
@@ -1270,9 +1534,11 @@ def main() -> None:
                                 continue
 
                 if chunk_id is None:
+                    # Guard clause de seguridad antes de embedding.
                     report["chunks"]["failed"] += 1
                     continue
 
+                # source_text: usa template de embedding o fallback al texto del chunk.
                 source_text = normalize_text(embedding_create.get("source_text")) or chunk_text
                 embedding_payload = {
                     "chunk_id": chunk_id,
@@ -1280,9 +1546,11 @@ def main() -> None:
                 }
 
                 if args.dry_run:
+                    # Cuenta como upsert simulado.
                     report["embeddings"]["upserted"] += 1
                     continue
 
+                # En backend este endpoint tiene comportamiento tipo upsert.
                 emb_status, emb_response = client.create_embedding(embedding_payload)
                 if emb_status in {200, 201}:
                     report["embeddings"]["upserted"] += 1
@@ -1299,17 +1567,22 @@ def main() -> None:
                     )
 
     # 8) Persistir estado y emitir reporte final para trazabilidad de la corrida.
+    # Guarda referencias de entrada utilizadas en esta ejecucion.
     state.meta["last_analysis_json"] = str(analysis_path)
     state.meta["last_embeddings_json"] = str(embeddings_path) if embeddings_path else ""
     state.meta["last_run_finished_at"] = now_iso()
+    # Escribe state actualizado en disco.
     state.save()
 
+    # Completa metadatos finales del reporte.
     report["finished_at"] = now_iso()
     report["state_path"] = str(state.path)
 
+    # Si no se define --report-path, usa nombre timestampado junto al script.
     report_path = Path(args.report_path).resolve() if args.report_path else base_dir / f"backend_upload_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     write_json(report_path, report)
 
+    # Resumen corto de la corrida para lectura rapida en consola.
     print("\n=== Summary ===")
     print(f"projects existing: {report['projects']['existing']}")
     print(f"projects created: {report['projects']['created']}")
@@ -1325,7 +1598,9 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
+        # Permite ejecutar como script standalone.
         main()
     except KeyboardInterrupt:
+        # Exit code 130 = interrupcion por Ctrl+C.
         print("Interrupted by user")
         sys.exit(130)

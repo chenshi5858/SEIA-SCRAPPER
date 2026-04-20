@@ -29,6 +29,7 @@ Flujo general del script:
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -157,6 +158,66 @@ def write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # ensure_ascii=False permite conservar texto en espanol correctamente.
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def perf_now() -> float:
+    """Devuelve timestamp de alta resolución para medir duraciones."""
+    return time.perf_counter()
+
+
+def format_duration(seconds: float) -> str:
+    """Formatea segundos en una representación humana compacta."""
+    value = max(float(seconds), 0.0)
+    if value < 1.0:
+        return f"{value * 1000:.0f}ms"
+    if value < 60.0:
+        return f"{value:.2f}s"
+    minutes, secs = divmod(value, 60.0)
+    if minutes < 60.0:
+        return f"{int(minutes)}m {secs:.1f}s"
+    hours, minutes = divmod(minutes, 60.0)
+    return f"{int(hours)}h {int(minutes)}m {secs:.0f}s"
+
+
+def format_rate(count: int, seconds: float, unit: str) -> str:
+    """Formatea velocidad promedio por unidad."""
+    elapsed = max(float(seconds), 0.0)
+    if elapsed <= 0:
+        return f"0 {unit}/s"
+    return f"{count / elapsed:.2f} {unit}/s"
+
+
+def keep_top_slowest(entries: list[dict[str, Any]], record: dict[str, Any], limit: int = 12) -> None:
+    """Mantiene un top de elementos más lentos basado en elapsed_seconds."""
+    entries.append(record)
+    entries.sort(key=lambda item: float(item.get("elapsed_seconds", 0.0)), reverse=True)
+    if len(entries) > limit:
+        del entries[limit:]
+
+
+class StdoutTee:
+    """Duplica salida de print a consola y archivo de texto."""
+
+    def __init__(self, *streams: Any):
+        self.streams = [stream for stream in streams if stream is not None]
+
+    def write(self, data: str) -> int:
+        for stream in self.streams:
+            stream.write(data)
+        return len(data)
+
+    def flush(self) -> None:
+        for stream in self.streams:
+            stream.flush()
+
+    def isatty(self) -> bool:
+        for stream in self.streams:
+            try:
+                if bool(stream.isatty()):
+                    return True
+            except Exception:
+                pass
+        return False
 
 
 # --- Normalización de texto/tipos para robustecer payloads ---
@@ -454,6 +515,10 @@ class BackendClient:
         timeout: int = 60,
         retries: int = 2,
         retry_sleep: float = 1.5,
+        retry_forever: bool = True,
+        retry_max_sleep: float = 30.0,
+        retry_log_every: int = 10,
+        log_http_requests: bool = False,
     ):
         # Normaliza roots para que urljoin se comporte de forma predecible.
         self.core_root = ensure_trailing_slash(core_root)
@@ -463,6 +528,19 @@ class BackendClient:
         self.timeout = max(int(timeout), 1)
         self.retries = max(int(retries), 0)
         self.retry_sleep = max(float(retry_sleep), 0.1)
+        self.retry_forever = bool(retry_forever)
+        self.retry_max_sleep = max(float(retry_max_sleep), self.retry_sleep)
+        self.retry_log_every = max(int(retry_log_every), 1)
+        self.log_http_requests = bool(log_http_requests)
+
+        self.http_request_count = 0
+        self.http_request_seconds = 0.0
+        self.http_by_method: dict[str, dict[str, float]] = {}
+        self.http_by_status: dict[str, int] = {}
+        self.http_slowest_requests: list[dict[str, Any]] = []
+        self.http_connection_exceptions = 0
+        self.http_transient_retry_events = 0
+        self.http_slowest_exceptions: list[dict[str, Any]] = []
 
         # Session reusa conexion TCP y headers por defecto.
         self.session = requests.Session()
@@ -513,6 +591,110 @@ class BackendClient:
             or urljoin(self.docs_root, "projects/2129640748/chunks/")
         )
 
+    def _register_http_request(
+        self,
+        method: str,
+        url: str,
+        status_code: int,
+        elapsed_seconds: float,
+        attempt_number: int,
+    ) -> None:
+        """Acumula métricas de desempeño HTTP por método y status."""
+        method_key = str(method or "").upper() or "UNKNOWN"
+        status_key = str(status_code)
+        elapsed = max(float(elapsed_seconds), 0.0)
+
+        self.http_request_count += 1
+        self.http_request_seconds += elapsed
+
+        by_method = self.http_by_method.setdefault(method_key, {"count": 0.0, "seconds": 0.0})
+        by_method["count"] += 1.0
+        by_method["seconds"] += elapsed
+        self.http_by_status[status_key] = self.http_by_status.get(status_key, 0) + 1
+
+        keep_top_slowest(
+            self.http_slowest_requests,
+            {
+                "method": method_key,
+                "url": url,
+                "status": status_code,
+                "attempt": attempt_number,
+                "elapsed_seconds": round(elapsed, 6),
+            },
+            limit=15,
+        )
+
+        if self.log_http_requests:
+            print(
+                f"[HTTP] {method_key} {url} -> {status_code} "
+                f"{format_duration(elapsed)} (attempt {attempt_number})"
+            )
+
+    def _register_http_exception(
+        self,
+        method: str,
+        url: str,
+        exc: Exception,
+        elapsed_seconds: float,
+        attempt_number: int,
+    ) -> None:
+        """Registra excepciones de conexión/transporte para análisis posterior."""
+        self.http_connection_exceptions += 1
+        keep_top_slowest(
+            self.http_slowest_exceptions,
+            {
+                "method": str(method or "").upper() or "UNKNOWN",
+                "url": url,
+                "attempt": attempt_number,
+                "elapsed_seconds": round(max(float(elapsed_seconds), 0.0), 6),
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+            },
+            limit=15,
+        )
+
+    def _is_retryable_status(self, status_code: int) -> bool:
+        """Define qué códigos HTTP se tratan como transitorios."""
+        return int(status_code) in {408, 425, 429, 500, 502, 503, 504}
+
+    def _compute_retry_sleep(self, attempt_number: int) -> float:
+        """Backoff lineal con tope para evitar esperas descontroladas."""
+        multiplier = max(int(attempt_number), 1)
+        raw_wait = self.retry_sleep * multiplier
+        return min(raw_wait, self.retry_max_sleep)
+
+    def _should_log_retry(self, attempt_number: int) -> bool:
+        """Controla frecuencia de logs de reintento para no saturar consola."""
+        return attempt_number <= 3 or attempt_number % self.retry_log_every == 0
+
+    def export_http_metrics(self) -> dict[str, Any]:
+        """Devuelve resumen de rendimiento HTTP para reporte final."""
+        methods: dict[str, Any] = {}
+        for method, data in sorted(self.http_by_method.items()):
+            count = int(data.get("count", 0))
+            seconds = float(data.get("seconds", 0.0))
+            methods[method] = {
+                "count": count,
+                "seconds": round(seconds, 6),
+                "avg_seconds": round(seconds / count, 6) if count > 0 else 0.0,
+            }
+
+        return {
+            "request_count": int(self.http_request_count),
+            "total_seconds": round(float(self.http_request_seconds), 6),
+            "avg_seconds": round(float(self.http_request_seconds) / float(self.http_request_count), 6)
+            if self.http_request_count > 0
+            else 0.0,
+            "retry_forever": bool(self.retry_forever),
+            "retry_max_sleep_seconds": float(self.retry_max_sleep),
+            "transient_retry_events": int(self.http_transient_retry_events),
+            "connection_exceptions": int(self.http_connection_exceptions),
+            "by_method": methods,
+            "by_status": dict(sorted(self.http_by_status.items(), key=lambda item: item[0])),
+            "slowest_requests": list(self.http_slowest_requests),
+            "slowest_exceptions": list(self.http_slowest_exceptions),
+        }
+
     def _discover_root(self, root_url: str) -> dict[str, Any]:
         """Intenta descubrir endpoints navegando la raiz de la API."""
         # Algunas APIs exponen un índice JSON en la raíz con enlaces a endpoints.
@@ -529,22 +711,63 @@ class BackendClient:
 
     def _request(self, method: str, url: str, **kwargs: Any) -> requests.Response:
         """Ejecuta request con reintentos solo para errores transitorios."""
-        # Retry simple con backoff lineal para errores transitorios HTTP.
-        last_response: requests.Response | None = None
-        for attempt in range(self.retries + 1):
-            # timeout se define a nivel de cliente para todas las llamadas.
-            response = self.session.request(method=method, url=url, timeout=self.timeout, **kwargs)
-            last_response = response
-            if response.status_code not in {429, 500, 502, 503, 504}:
-                # Cualquier otro status se considera "respuesta final".
-                return response
-            if attempt < self.retries:
-                # Backoff lineal: 1x, 2x, 3x ...
-                time.sleep(self.retry_sleep * (attempt + 1))
+        # Retry robusto: mantiene la operación viva ante caídas de red.
+        attempt_number = 0
+        while True:
+            attempt_number += 1
+            request_started_at = perf_now()
+            try:
+                response = self.session.request(method=method, url=url, timeout=self.timeout, **kwargs)
+                elapsed_seconds = perf_now() - request_started_at
+                self._register_http_request(
+                    method=method,
+                    url=url,
+                    status_code=int(response.status_code),
+                    elapsed_seconds=elapsed_seconds,
+                    attempt_number=attempt_number,
+                )
+            except requests.exceptions.RequestException as exc:
+                elapsed_seconds = perf_now() - request_started_at
+                self._register_http_exception(
+                    method=method,
+                    url=url,
+                    exc=exc,
+                    elapsed_seconds=elapsed_seconds,
+                    attempt_number=attempt_number,
+                )
 
-        if last_response is None:
-            raise RuntimeError(f"No response for {method} {url}")
-        return last_response
+                can_retry = self.retry_forever or attempt_number <= self.retries
+                if not can_retry:
+                    raise RuntimeError(
+                        f"HTTP transport error after {attempt_number} attempts for {method} {url}: {exc}"
+                    ) from exc
+
+                self.http_transient_retry_events += 1
+                wait_seconds = self._compute_retry_sleep(attempt_number)
+                if self._should_log_retry(attempt_number):
+                    print(
+                        f"[WARN] network issue on {method.upper()} {url}: {type(exc).__name__}: {exc}. "
+                        f"retrying in {format_duration(wait_seconds)} (attempt {attempt_number})"
+                    )
+                time.sleep(wait_seconds)
+                continue
+
+            if not self._is_retryable_status(int(response.status_code)):
+                # Cualquier status no-transitorio se considera resultado final.
+                return response
+
+            can_retry = self.retry_forever or attempt_number <= self.retries
+            if not can_retry:
+                return response
+
+            self.http_transient_retry_events += 1
+            wait_seconds = self._compute_retry_sleep(attempt_number)
+            if self._should_log_retry(attempt_number):
+                print(
+                    f"[WARN] transient HTTP {response.status_code} on {method.upper()} {url}. "
+                    f"retrying in {format_duration(wait_seconds)} (attempt {attempt_number})"
+                )
+            time.sleep(wait_seconds)
 
     def _json_or_text(self, response: requests.Response) -> Any:
         """Parsea JSON cuando se puede; si no, retorna texto crudo."""
@@ -606,15 +829,38 @@ class BackendClient:
         else:
             endpoint = urljoin(self.docs_root, f"projects/{case_id}/chunks/")
 
-        url = absolutize_url(endpoint, self.docs_root)
-        response = self._request("GET", url)
-        payload = self._json_or_text(response)
-        # Unifica retorno para simplificar consumo en capas superiores.
-        if isinstance(payload, list):
+        first_url = absolutize_url(endpoint, self.docs_root)
+        all_items: list[dict[str, Any]] = []
+        visited: set[str] = set()
+        current_url = first_url
+
+        while current_url:
+            response = self._request("GET", current_url)
+            payload = self._json_or_text(response)
+
+            if response.status_code != 200:
+                return response.status_code, payload
+
+            # Unifica retorno para simplificar consumo en capas superiores.
+            if isinstance(payload, list):
+                all_items.extend([item for item in payload if isinstance(item, dict)])
+                break
+
+            if isinstance(payload, dict) and isinstance(payload.get("results"), list):
+                all_items.extend([item for item in payload.get("results", []) if isinstance(item, dict)])
+                next_url = normalize_text(payload.get("next"))
+                if not next_url:
+                    break
+                next_url = absolutize_url(next_url, current_url)
+                if next_url in visited:
+                    break
+                visited.add(next_url)
+                current_url = next_url
+                continue
+
             return response.status_code, payload
-        if isinstance(payload, dict) and isinstance(payload.get("results"), list):
-            return response.status_code, payload.get("results", [])
-        return response.status_code, payload
+
+        return 200, all_items
 
 
 @dataclass
@@ -981,8 +1227,22 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--max-documents", type=int, default=None, help="Optional limit for documents operations")
 
     p.add_argument("--timeout", type=int, default=60, help="HTTP timeout seconds")
-    p.add_argument("--retries", type=int, default=2, help="Retries for transient HTTP errors")
+    p.add_argument("--retries", type=int, default=2, help="Retries for transient HTTP errors when --no-retry-forever is used")
+    p.add_argument(
+        "--retry-forever",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Keep retrying transient/network failures indefinitely (default: enabled)",
+    )
+    p.add_argument("--retry-max-sleep", type=float, default=30.0, help="Maximum wait between retries in seconds")
+    p.add_argument("--retry-log-every", type=int, default=10, help="Log one retry warning every N attempts after the first few")
     p.add_argument("--dry-run", action="store_true", help="Build payloads but do not POST")
+
+    p.add_argument("--log-http-requests", action="store_true", help="Print each HTTP request with status and duration")
+    p.add_argument("--log-observation-every", type=int, default=100, help="Print observation progress every N processed records")
+    p.add_argument("--log-document-every", type=int, default=10, help="Print document progress every N processed documents")
+    p.add_argument("--log-chunk-every", type=int, default=500, help="Print chunk progress every N processed chunks")
+    p.add_argument("--log-path", default=None, help="Path to plain text log file")
 
     p.add_argument("--state-path", default="backend_upload_state.json", help="Path to state file")
     p.add_argument("--report-path", default=None, help="Path to output report JSON")
@@ -1004,8 +1264,45 @@ def main() -> None:
     # Parsea argumentos CLI una sola vez al inicio.
     args = parser().parse_args()
 
+    run_started_at = perf_now()
+    phase_timings: dict[str, float] = {}
+    slowest_documents: list[dict[str, Any]] = []
+    log_observation_every = max(int(args.log_observation_every), 0)
+    log_document_every = max(int(args.log_document_every), 0)
+    log_chunk_every = max(int(args.log_chunk_every), 0)
+
     # Directorio donde vive este script (referencia para artefactos por defecto).
     base_dir = Path(__file__).resolve().parent
+
+    log_path = (
+        Path(args.log_path).resolve()
+        if args.log_path
+        else base_dir / f"backend_upload_log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+    )
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    stdout_before_tee = sys.stdout
+    log_handle = log_path.open("a", encoding="utf-8")
+    sys.stdout = StdoutTee(stdout_before_tee, log_handle)
+
+    def _cleanup_stdout_tee() -> None:
+        try:
+            sys.stdout.flush()
+        except Exception:
+            pass
+        try:
+            log_handle.flush()
+            log_handle.close()
+        except Exception:
+            pass
+        try:
+            sys.stdout = stdout_before_tee
+        except Exception:
+            pass
+
+    atexit.register(_cleanup_stdout_tee)
+    print(f"[LOG] text log file: {log_path}")
+
+    input_loading_started_at = perf_now()
 
     # 1) Resolver rutas de entrada (o elegir los artefactos más recientes por prefijo).
     analysis_path = Path(args.analysis_json).resolve() if args.analysis_json else find_latest_file(base_dir, "analisis_observaciones_", ".json")
@@ -1057,6 +1354,13 @@ def main() -> None:
     excel_projects_index = load_excel_projects_index(excel_path) if excel_path.exists() else {}
     analysis_project_lookup = build_project_lookup_from_analysis(analysis_projects)
 
+    phase_timings["input_loading_seconds"] = perf_now() - input_loading_started_at
+    print(
+        "[TIME] input loading: "
+        f"{format_duration(phase_timings['input_loading_seconds'])} "
+        f"(analysis_projects={len(analysis_projects)} embeddings_documents={len(embedding_documents)})"
+    )
+
     # Normaliza ubicacion de state para soportar default, relativo o absoluto.
     state_arg = normalize_text(args.state_path)
     if not state_arg or state_arg == "backend_upload_state.json":
@@ -1071,6 +1375,8 @@ def main() -> None:
     # 3) Inicializar estado persistente e interfaz HTTP al backend.
     state = UploadState(state_path)
 
+    backend_client_init_started_at = perf_now()
+
     client = BackendClient(
         core_root=args.core_root,
         docs_root=args.docs_root,
@@ -1078,7 +1384,13 @@ def main() -> None:
         auth_scheme=args.auth_scheme,
         timeout=args.timeout,
         retries=args.retries,
+        retry_forever=bool(args.retry_forever),
+        retry_max_sleep=float(args.retry_max_sleep),
+        retry_log_every=int(args.retry_log_every),
+        log_http_requests=bool(args.log_http_requests),
     )
+    phase_timings["backend_client_init_seconds"] = perf_now() - backend_client_init_started_at
+    print(f"[TIME] backend client init: {format_duration(phase_timings['backend_client_init_seconds'])}")
 
     # Muestra endpoints efectivos (util para debug de discovery/fallback).
     print("=== Endpoint Discovery ===")
@@ -1087,6 +1399,11 @@ def main() -> None:
     print(f"docs documents create: {client.documents_create_url}")
     print(f"docs chunks create: {client.document_chunks_create_url}")
     print(f"docs embeddings create: {client.document_chunk_embeddings_create_url}")
+    print(
+        "retry mode: "
+        f"{'forever' if client.retry_forever else f'limited ({client.retries} retries)'}; "
+        f"max_sleep={client.retry_max_sleep:.1f}s; retry_log_every={client.retry_log_every}"
+    )
 
     # 4) Reporte acumulado con contadores/errores por etapa.
     # Este reporte se persiste al final en JSON para auditoria de la corrida.
@@ -1097,7 +1414,16 @@ def main() -> None:
             "embeddings_json": str(embeddings_path) if embeddings_path else "",
             "excel": str(excel_path),
             "state_path": str(state_path),
+            "log_path": str(log_path),
             "dry_run": bool(args.dry_run),
+            "retry_forever": bool(args.retry_forever),
+            "retries": int(args.retries),
+            "retry_max_sleep": float(args.retry_max_sleep),
+            "retry_log_every": int(args.retry_log_every),
+            "log_http_requests": bool(args.log_http_requests),
+            "log_observation_every": int(log_observation_every),
+            "log_document_every": int(log_document_every),
+            "log_chunk_every": int(log_chunk_every),
         },
         "projects": {
             "existing": 0,
@@ -1142,8 +1468,11 @@ def main() -> None:
     ensured_projects: set[int] = set()
 
     print("\n=== Ensure Projects ===")
+    ensure_projects_started_at = perf_now()
     # 5) Garantiza existencia de proyectos antes de cargar entidades dependientes.
-    for case_id in case_ids:
+    total_projects = len(case_ids)
+    for project_idx, case_id in enumerate(case_ids, start=1):
+        project_started_at = perf_now()
         # Primero intenta leer el proyecto: si existe, no lo recrea.
         status_code, payload = client.get_project(case_id)
         if status_code == 200 and isinstance(payload, dict):
@@ -1153,13 +1482,21 @@ def main() -> None:
                 state.projects[str(case_id)] = project_pk
             ensured_projects.add(case_id)
             report["projects"]["existing"] += 1
-            print(f"[OK] project exists case_id={case_id}")
+            print(f"[OK] project already exists in backend case_id={case_id}; reusing id={project_pk}")
+            print(
+                f"  [PROJECT {project_idx}/{total_projects}] "
+                f"duration={format_duration(perf_now() - project_started_at)}"
+            )
             continue
 
         if args.skip_projects:
             # Si usuario pidio saltar creacion, solo registra y continua.
             report["projects"]["skipped"] += 1
             print(f"[SKIP] project missing case_id={case_id} (skip-projects enabled)")
+            print(
+                f"  [PROJECT {project_idx}/{total_projects}] "
+                f"duration={format_duration(perf_now() - project_started_at)}"
+            )
             continue
 
         # Fusiona metadata desde analysis + excel para construir payload completo.
@@ -1190,6 +1527,10 @@ def main() -> None:
                 }
             )
             print(f"[ERR] cannot create project case_id={case_id}; missing required fields: {missing_fields}")
+            print(
+                f"  [PROJECT {project_idx}/{total_projects}] "
+                f"duration={format_duration(perf_now() - project_started_at)}"
+            )
             continue
 
         project_payload = build_project_payload(merged)
@@ -1199,6 +1540,10 @@ def main() -> None:
             ensured_projects.add(case_id)
             report["projects"]["created"] += 1
             print(f"[DRY] would create project case_id={case_id}")
+            print(
+                f"  [PROJECT {project_idx}/{total_projects}] "
+                f"duration={format_duration(perf_now() - project_started_at)}"
+            )
             continue
 
         # Crea proyecto real en backend.
@@ -1210,6 +1555,10 @@ def main() -> None:
             ensured_projects.add(case_id)
             report["projects"]["created"] += 1
             print(f"[OK] project created case_id={case_id}")
+            print(
+                f"  [PROJECT {project_idx}/{total_projects}] "
+                f"duration={format_duration(perf_now() - project_started_at)}"
+            )
         else:
             # Guarda detalle del error para inspeccion posterior en reporte JSON.
             report["projects"]["failed"] += 1
@@ -1221,14 +1570,27 @@ def main() -> None:
                 }
             )
             print(f"[ERR] create project failed case_id={case_id} status={create_status}")
+            print(
+                f"  [PROJECT {project_idx}/{total_projects}] "
+                f"duration={format_duration(perf_now() - project_started_at)}"
+            )
+
+    phase_timings["ensure_projects_seconds"] = perf_now() - ensure_projects_started_at
+    print(
+        "[TIME] ensure projects: "
+        f"{format_duration(phase_timings['ensure_projects_seconds'])} "
+        f"({format_rate(total_projects, phase_timings['ensure_projects_seconds'], 'projects')})"
+    )
 
     print("\n=== Upload Observations ===")
+    observations_started_at = perf_now()
     # 6) Carga observaciones con deduplicación por firma estable en archivo de estado.
     if args.skip_observations:
         print("[SKIP] observations upload disabled")
     else:
         # Contador global para respetar --max-observations entre todos los proyectos.
         uploaded_observation_count = 0
+        processed_observation_count = 0
         for project in analysis_projects:
             case_id = parse_int(project.get("id"))
             if case_id is None:
@@ -1255,6 +1617,8 @@ def main() -> None:
                     # Corta solo el loop de observaciones del proyecto actual.
                     break
 
+                processed_observation_count += 1
+
                 # Construye payload canonico.
                 payload = build_observation_payload(
                     case_id=case_id,
@@ -1269,6 +1633,10 @@ def main() -> None:
                 if existing_observation_id is not None and existing_observation_id > 0:
                     # Ya fue subida en corrida previa (segun state).
                     report["observations"]["skipped_by_state"] += 1
+                    print(
+                        "[SKIP] observation already tracked in state/backend; "
+                        f"case_id={case_id} folio={payload.get('folio')} observation_id={existing_observation_id}"
+                    )
                     continue
 
                 if args.dry_run:
@@ -1300,7 +1668,27 @@ def main() -> None:
                     )
                     print(f"[ERR] observation create failed case_id={case_id} status={obs_status}")
 
+                if log_observation_every and processed_observation_count % log_observation_every == 0:
+                    elapsed_observations = perf_now() - observations_started_at
+                    print(
+                        "[OBS PROGRESS] "
+                        f"processed={processed_observation_count} "
+                        f"created={report['observations']['created']} "
+                        f"skipped_state={report['observations']['skipped_by_state']} "
+                        f"failed={report['observations']['failed']} "
+                        f"elapsed={format_duration(elapsed_observations)} "
+                        f"rate={format_rate(processed_observation_count, elapsed_observations, 'observations')}"
+                    )
+
+    phase_timings["upload_observations_seconds"] = perf_now() - observations_started_at
+    print(
+        "[TIME] upload observations: "
+        f"{format_duration(phase_timings['upload_observations_seconds'])} "
+        f"(created={report['observations']['created']}, failed={report['observations']['failed']})"
+    )
+
     print("\n=== Upload Docs/Chunks/Embeddings ===")
+    docs_started_at = perf_now()
     # 7) Carga documentos y chunks; embeddings se envían en modo upsert por chunk_id.
     if args.skip_documents:
         print("[SKIP] docs upload disabled")
@@ -1311,8 +1699,11 @@ def main() -> None:
         project_chunks_cache: dict[int, list[dict[str, Any]]] = {}
         # Permite limitar procesamiento total de documentos con --max-documents.
         documents_iter = limit_list(embedding_documents, args.max_documents)
+        total_documents = len(documents_iter)
+        processed_chunks_count = 0
 
         for doc_idx, document in enumerate(documents_iter, start=1):
+            doc_started_at = perf_now()
             if not isinstance(document, dict):
                 # Item mal formado en JSON.
                 continue
@@ -1359,7 +1750,21 @@ def main() -> None:
                 continue
 
             local_document_ref = normalize_text(document.get("local_document_ref"))
-            print(f"[DOC {doc_idx}/{len(documents_iter)}] case_id={case_id} ref={local_document_ref}")
+            elapsed_docs = perf_now() - docs_started_at
+            print(
+                f"[DOC {doc_idx}/{total_documents}] "
+                f"case_id={case_id} ref={local_document_ref} "
+                f"elapsed={format_duration(elapsed_docs)} "
+                f"rate={format_rate(doc_idx, elapsed_docs, 'docs')}"
+            )
+
+            document_source = "unknown"
+            doc_chunk_created = 0
+            doc_chunk_reused = 0
+            doc_chunk_recovered = 0
+            doc_chunk_failed = 0
+            doc_embedding_upserted = 0
+            doc_embedding_failed = 0
 
             # Intento 1: recuperar document_id desde state (corridas previas).
             document_id = parse_int(state.documents.get(bucket_key))
@@ -1368,12 +1773,18 @@ def main() -> None:
                 document_id = None
             if document_id is not None:
                 report["documents"]["reused_from_state"] += 1
+                document_source = "state_reuse"
+                print(
+                    "  [SKIP] document already tracked in state/backend; "
+                    f"bucket_key={bucket_key} document_id={document_id}"
+                )
             else:
                 if args.dry_run:
                     # Simula creacion y guarda marcador en state.
                     document_id = -1
                     state.documents[bucket_key] = document_id
                     report["documents"]["created"] += 1
+                    document_source = "dry_run_create"
                     print(f"  [DRY] would create document bucket_key={bucket_key}")
                 else:
                     # Intento 2: crear documento real via API.
@@ -1384,6 +1795,7 @@ def main() -> None:
                             document_id = parsed_doc_id
                             state.documents[bucket_key] = parsed_doc_id
                         report["documents"]["created"] += 1
+                        document_source = "api_create"
                         print(f"  [OK] document created id={document_id}")
                     else:
                         # Si falla crear documento (p.ej. bucket_key duplicado), intenta recuperarlo por chunks.
@@ -1405,7 +1817,11 @@ def main() -> None:
                             document_id = recovered_doc_id
                             state.documents[bucket_key] = recovered_doc_id
                             report["documents"]["recovered_from_chunks"] += 1
-                            print(f"  [OK] document recovered from chunk list id={document_id}")
+                            document_source = "backend_recovered_from_chunks"
+                            print(
+                                "  [OK] backend already had this document; "
+                                f"recovered id={document_id} from project chunk list"
+                            )
                         else:
                             report["documents"]["failed"] += 1
                             report["documents"]["errors"].append(
@@ -1417,6 +1833,15 @@ def main() -> None:
                                     "response": doc_response,
                                 }
                             )
+                            if (
+                                doc_status == 400
+                                and isinstance(doc_response, dict)
+                                and isinstance(doc_response.get("bucket_key"), list)
+                            ):
+                                print(
+                                    "  [WARN] backend reports bucket_key already exists, "
+                                    "but uploader could not recover document_id from chunk list"
+                                )
                             print(f"  [ERR] document create failed and recovery failed status={doc_status}")
                             continue
 
@@ -1448,6 +1873,7 @@ def main() -> None:
             chunks_cache = project_chunks_cache.get(case_id, [])
 
             for chunk in chunks:
+                processed_chunks_count += 1
                 chunk_create = chunk.get("document_chunk_create_payload_template", {})
                 embedding_create = chunk.get("document_chunk_embedding_create_payload_template", {})
 
@@ -1459,6 +1885,7 @@ def main() -> None:
                 if chunk_index is None or not chunk_text:
                     # Sin indice o texto el chunk no es utilizable.
                     report["chunks"]["failed"] += 1
+                    doc_chunk_failed += 1
                     report["chunks"]["errors"].append(
                         {
                             "case_id": case_id,
@@ -1477,6 +1904,7 @@ def main() -> None:
                 if chunk_id is not None:
                     # Reuso directo desde state.
                     report["chunks"]["reused_from_state"] += 1
+                    doc_chunk_reused += 1
                 else:
                     # Payload de creacion de chunk.
                     create_payload = {
@@ -1493,6 +1921,7 @@ def main() -> None:
                         chunk_id = -1
                         state.chunks[state_key] = chunk_id
                         report["chunks"]["created"] += 1
+                        doc_chunk_created += 1
                     else:
                         # Intento primario de creacion.
                         chunk_status, chunk_response = client.create_chunk(create_payload)
@@ -1502,6 +1931,7 @@ def main() -> None:
                                 chunk_id = parsed_chunk_id
                                 state.chunks[state_key] = parsed_chunk_id
                             report["chunks"]["created"] += 1
+                            doc_chunk_created += 1
                             # Mantiene caché local para recuperar IDs sin repetir llamadas GET.
                             if isinstance(chunk_response, dict):
                                 chunks_cache.append(chunk_response)
@@ -1518,9 +1948,11 @@ def main() -> None:
                                 chunk_id = recovered_chunk_id
                                 state.chunks[state_key] = recovered_chunk_id
                                 report["chunks"]["recovered_from_list"] += 1
+                                doc_chunk_recovered += 1
                             else:
                                 # Si no se pudo crear ni recuperar, se registra error y sigue.
                                 report["chunks"]["failed"] += 1
+                                doc_chunk_failed += 1
                                 report["chunks"]["errors"].append(
                                     {
                                         "case_id": case_id,
@@ -1536,6 +1968,7 @@ def main() -> None:
                 if chunk_id is None:
                     # Guard clause de seguridad antes de embedding.
                     report["chunks"]["failed"] += 1
+                    doc_chunk_failed += 1
                     continue
 
                 # source_text: usa template de embedding o fallback al texto del chunk.
@@ -1548,14 +1981,17 @@ def main() -> None:
                 if args.dry_run:
                     # Cuenta como upsert simulado.
                     report["embeddings"]["upserted"] += 1
+                    doc_embedding_upserted += 1
                     continue
 
                 # En backend este endpoint tiene comportamiento tipo upsert.
                 emb_status, emb_response = client.create_embedding(embedding_payload)
                 if emb_status in {200, 201}:
                     report["embeddings"]["upserted"] += 1
+                    doc_embedding_upserted += 1
                 else:
                     report["embeddings"]["failed"] += 1
+                    doc_embedding_failed += 1
                     report["embeddings"]["errors"].append(
                         {
                             "case_id": case_id,
@@ -1566,7 +2002,56 @@ def main() -> None:
                         }
                     )
 
+                if log_chunk_every and processed_chunks_count % log_chunk_every == 0:
+                    elapsed_chunks = perf_now() - docs_started_at
+                    print(
+                        "    [CHUNK PROGRESS] "
+                        f"processed={processed_chunks_count} "
+                        f"created={report['chunks']['created']} "
+                        f"reused={report['chunks']['reused_from_state']} "
+                        f"recovered={report['chunks']['recovered_from_list']} "
+                        f"failed={report['chunks']['failed']} "
+                        f"elapsed={format_duration(elapsed_chunks)} "
+                        f"rate={format_rate(processed_chunks_count, elapsed_chunks, 'chunks')}"
+                    )
+
+            doc_elapsed_seconds = perf_now() - doc_started_at
+            keep_top_slowest(
+                slowest_documents,
+                {
+                    "doc_index": doc_idx,
+                    "case_id": case_id,
+                    "bucket_key": bucket_key,
+                    "elapsed_seconds": round(doc_elapsed_seconds, 6),
+                },
+                limit=12,
+            )
+
+            if log_document_every and doc_idx % log_document_every == 0:
+                print(
+                    "  [DOC TIME] "
+                    f"doc={doc_idx}/{total_documents} "
+                    f"duration={format_duration(doc_elapsed_seconds)}"
+                )
+
+            print(
+                "  [DOC RESULT] "
+                f"source={document_source} "
+                f"chunks(created={doc_chunk_created}, reused={doc_chunk_reused}, recovered={doc_chunk_recovered}, failed={doc_chunk_failed}) "
+                f"embeddings(upserted={doc_embedding_upserted}, failed={doc_embedding_failed})"
+            )
+
+    phase_timings["upload_docs_chunks_embeddings_seconds"] = perf_now() - docs_started_at
+    print(
+        "[TIME] upload docs/chunks/embeddings: "
+        f"{format_duration(phase_timings['upload_docs_chunks_embeddings_seconds'])} "
+        f"(documents_created={report['documents']['created']} "
+        f"chunks_created={report['chunks']['created']} "
+        f"embeddings_upserted={report['embeddings']['upserted']})"
+    )
+
     # 8) Persistir estado y emitir reporte final para trazabilidad de la corrida.
+    persist_started_at = perf_now()
     # Guarda referencias de entrada utilizadas en esta ejecucion.
     state.meta["last_analysis_json"] = str(analysis_path)
     state.meta["last_embeddings_json"] = str(embeddings_path) if embeddings_path else ""
@@ -1577,9 +2062,17 @@ def main() -> None:
     # Completa metadatos finales del reporte.
     report["finished_at"] = now_iso()
     report["state_path"] = str(state.path)
+    report["log_path"] = str(log_path)
 
     # Si no se define --report-path, usa nombre timestampado junto al script.
     report_path = Path(args.report_path).resolve() if args.report_path else base_dir / f"backend_upload_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+
+    phase_timings["persist_state_and_report_seconds"] = perf_now() - persist_started_at
+    phase_timings["total_runtime_seconds"] = perf_now() - run_started_at
+    report["timings"] = {key: round(value, 6) for key, value in phase_timings.items()}
+    report["http_metrics"] = client.export_http_metrics()
+    report["slowest_documents"] = slowest_documents
+
     write_json(report_path, report)
 
     # Resumen corto de la corrida para lectura rapida en consola.
@@ -1593,6 +2086,32 @@ def main() -> None:
     print(f"documents reused from state: {report['documents']['reused_from_state']}")
     print(f"chunks created: {report['chunks']['created']}")
     print(f"embeddings upserted: {report['embeddings']['upserted']}")
+
+    print("\n=== Timing Summary ===")
+    for key in [
+        "input_loading_seconds",
+        "backend_client_init_seconds",
+        "ensure_projects_seconds",
+        "upload_observations_seconds",
+        "upload_docs_chunks_embeddings_seconds",
+        "persist_state_and_report_seconds",
+        "total_runtime_seconds",
+    ]:
+        if key in phase_timings:
+            print(f"{key}: {format_duration(phase_timings[key])}")
+
+    http_metrics = report.get("http_metrics", {}) if isinstance(report, dict) else {}
+    request_count = int(http_metrics.get("request_count", 0)) if isinstance(http_metrics, dict) else 0
+    request_seconds = float(http_metrics.get("total_seconds", 0.0)) if isinstance(http_metrics, dict) else 0.0
+    print("\n=== HTTP Summary ===")
+    print(f"http requests: {request_count}")
+    print(f"http total time: {format_duration(request_seconds)}")
+    print(f"http average: {format_duration(request_seconds / request_count) if request_count > 0 else '0ms'}")
+    if isinstance(http_metrics, dict):
+        print(f"retry forever: {http_metrics.get('retry_forever')}")
+        print(f"transient retry events: {http_metrics.get('transient_retry_events', 0)}")
+        print(f"connection exceptions: {http_metrics.get('connection_exceptions', 0)}")
+    print(f"log file: {log_path}")
     print(f"report: {report_path}")
 
 

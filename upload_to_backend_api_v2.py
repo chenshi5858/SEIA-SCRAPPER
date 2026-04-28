@@ -385,8 +385,8 @@ def main() -> None:
                     obs_index=obs_index,
                 )
 
-                # Calcula firma y la agrega al payload (NUEVO en v2)
-                signature = build_observation_signature(case_id, payload)
+                # Calcula firma SOLO con campos deterministas del SEA (NUEVO en v2)
+                signature = build_observation_signature(case_id, payload, observation_raw=observation)
                 payload["observation_signature"] = signature
 
                 if args.dry_run:

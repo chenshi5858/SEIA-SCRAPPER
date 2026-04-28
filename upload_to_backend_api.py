@@ -432,20 +432,35 @@ def find_latest_file(base_dir: Path, prefix: str, suffix: str) -> Path | None:
     return matches[-1] if matches else None
 
 
-def build_observation_signature(case_id: int, payload: dict[str, Any]) -> str:
+def build_observation_signature(case_id: int, payload: dict[str, Any], observation_raw: dict[str, Any] | None = None) -> str:
     """Construye firma estable para evitar subir observaciones duplicadas.
 
-    Se incluyen campos que definen semanticamente la observacion.
+    IMPORTANTE: Solo usa campos deterministas que provienen del scraping
+    directo del sitio web del SEA. NO incluye campos generados por OpenAI
+    (content, answer, answer_ice) ya que estos varían entre ejecuciones
+    y romperían la deduplicación.
+
+    Campos usados (todos del SEA):
+      - case_id: ID del proyecto
+      - folio: folio de la observación
+      - issuer: remitente
+      - received_at: fecha de recepción
+      - recipient: destinatario
+      - URL_doc_original: URL del documento original en el SEA
     """
+    # URL_doc_original viene del dict crudo de la observación (no del payload
+    # procesado), ya que el payload no la incluye.
+    url_doc_original = ""
+    if observation_raw is not None:
+        url_doc_original = normalize_text(observation_raw.get("URL_doc_original"))
+
     parts = [
         str(case_id),
         normalize_text(payload.get("folio")),
         normalize_text(payload.get("issuer")),
         normalize_text(payload.get("received_at")),
         normalize_text(payload.get("recipient")),
-        normalize_text(payload.get("content")),
-        normalize_text(payload.get("answer")),
-        normalize_text(payload.get("answer_ice")),
+        url_doc_original,
     ]
     return sha1_text("|".join(parts))
 

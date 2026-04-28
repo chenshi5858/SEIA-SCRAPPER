@@ -265,15 +265,21 @@ def build_chunk_payload(
     text_content: str,
     strategy: str = "char-window-overlap",
     embedding: list[float] | None = None,
+    embedding_model: str = "text-embedding-3-small",
+    embedding_dimension: int | None = None,
 ) -> dict[str, Any]:
     """Construye payload para POST /api/docs/document-chunks/upsert/."""
-    return {
+    payload = {
         "document_id": safe_int(document_id),
         "chunk_index": safe_int(chunk_index),
         "text": normalize_text(text_content),
         "chunk_strategy": normalize_text(strategy),
-        "embedding": embedding,
     }
+    if embedding:
+        payload["embedding"] = embedding
+        payload["embedding_model"] = embedding_model
+        payload["embedding_dimension"] = embedding_dimension or len(embedding)
+    return payload
 
 
 

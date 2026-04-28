@@ -1550,35 +1550,42 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
                 pass
 
 
-def download_document(url, save_path, session):
+def download_document(url, save_path, session, max_retries=3):
     # Download document from URL and save to local path.
     # Detects if document is PDF or HTML based on Content-Type or URL.
     # Returns tuple (success: bool, detected_extension: str).
     # save_path: path without extension; function appends correct extension.
+    # Retries up to max_retries times with exponential backoff on connection errors.
     if not url:
         return False, '.html'
-    try:
-        response = session.get(url, timeout=30)
-        response.raise_for_status()
-        
-        # Detect file type from Content-Type header or URL
-        content_type = response.headers.get('Content-Type', '').lower()
-        extension = '.html'
-        
-        if 'application/pdf' in content_type or url.lower().endswith('.pdf'):
-            extension = '.pdf'
-        elif 'text/html' in content_type or 'text/plain' in content_type:
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = session.get(url, timeout=30)
+            response.raise_for_status()
+            
+            # Detect file type from Content-Type header or URL
+            content_type = response.headers.get('Content-Type', '').lower()
             extension = '.html'
+            
+            if 'application/pdf' in content_type or url.lower().endswith('.pdf'):
+                extension = '.pdf'
+            elif 'text/html' in content_type or 'text/plain' in content_type:
+                extension = '.html'
 
-        if extension == '.html':
-            extension = detect_extension_from_bytes(response.content, default_ext=extension)
-        
-        with open(save_path, 'wb') as f:
-            f.write(response.content)
-        return True, extension
-    except Exception as e:
-        print(f'  - Error downloading {url}: {e}')
-        return False, '.html'
+            if extension == '.html':
+                extension = detect_extension_from_bytes(response.content, default_ext=extension)
+            
+            with open(save_path, 'wb') as f:
+                f.write(response.content)
+            return True, extension
+        except Exception as e:
+            if attempt < max_retries:
+                wait = 2 ** attempt
+                print(f'  - Error downloading (intento {attempt}/{max_retries}), reintentando en {wait}s: {e}')
+                time.sleep(wait)
+            else:
+                print(f'  - Error downloading {url} tras {max_retries} intentos: {e}')
+                return False, '.html'
 
 
 def extract_documents_from_evaluacion_html(html, base=BASE):
@@ -1912,29 +1919,6 @@ def normalize_backend_date(value, default='1970-01-01'):
     return default
 
 
-def normalize_backend_datetime(value):
-    """Convert common SEIA date formats to ISO datetime for backend observation payloads."""
-    if value is None or value is None:
-        return datetime.utcnow().isoformat() + 'Z'
-
-    text = str(value).strip()
-    if not text:
-        return datetime.utcnow().isoformat() + 'Z'
-
-    known_formats = [
-        '%d/%m/%Y %H:%M:%S',
-        '%d/%m/%Y',
-        '%Y-%m-%d %H:%M:%S',
-        '%Y-%m-%d',
-    ]
-    for fmt in known_formats:
-        try:
-            parsed = datetime.strptime(text, fmt)
-            return parsed.isoformat() + 'Z'
-        except Exception:
-            pass
-
-    return datetime.utcnow().isoformat() + "Z"
 
 
 def safe_int(value):
@@ -2200,7 +2184,9 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                                 document_id=d_id,
                                                 chunk_index=idx,
                                                 text_content=chunk_data['text'],
-                                                embedding=chunk_data['embedding']
+                                                embedding=chunk_data['embedding'],
+                                                embedding_model=embedding_model,
+                                                embedding_dimension=embedding_dimensions
                                             )
                                             backend.upsert_document_chunk(c_payload)
                                         print(f"    [Backend] {len(embedded_chunks)} chunks upserted para ICE {final_ice_name}")
@@ -2296,7 +2282,9 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                             document_id=ed_id,
                                             chunk_index=idx,
                                             text_content=chunk_data['text'],
-                                            embedding=chunk_data['embedding']
+                                            embedding=chunk_data['embedding'],
+                                            embedding_model=embedding_model,
+                                            embedding_dimension=embedding_dimensions
                                         )
                                         backend.upsert_document_chunk(c_payload)
                                     print(f"    [Backend] {len(embedded_chunks)} chunks upserted para {edoc_final_name}")
@@ -2311,12 +2299,19 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
 
 
             # C. UPSERT PAC OBSERVATIONS
+            if pac_docs:
+                print(f"  - Encontradas {len(pac_docs)} observaciones PAC para analizar")
+            else:
+                print(f"  - No se encontraron observaciones PAC para este proyecto")
+
             for d_idx, d in enumerate(pac_docs):
                 obs_url = d.get('DocURL', '')
                 obs_folio = d.get('Folio', '')
                 obs_sender = d.get('Remitido Por', '')
                 obs_addressee = d.get('Destinado A', '')
                 obs_date = d.get('Fecha', '')
+
+                print(f"    [{d_idx+1}/{len(pac_docs)}] Procesando observación folio={obs_folio}")
 
                 signature = build_observation_signature(
                     case_id=expediente_id, folio=obs_folio, issuer=obs_sender,
@@ -2329,15 +2324,48 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 content, answer_ice, answer_expediente, content_summary = '', '', '', ''
 
                 if signature in exists_check:
-                    print(f"    ♻ Observación {obs_folio} ya analizada en backend. Reutilizando.")
                     existing_data = exists_check[signature]
                     content = existing_data.get('content', '')
                     answer_ice = existing_data.get('answer_ice', '')
                     answer_expediente = existing_data.get('answer_expediente', '')
                     content_summary = content
+                    has_answers = bool(answer_ice) or bool(answer_expediente)
+                    if has_answers:
+                        print(f"    ♻ Observación {obs_folio} ya analizada en backend (answer_ice={len(answer_ice or '')} chars, answer_exp={len(answer_expediente or '')} chars). Reutilizando.")
+                    else:
+                        print(f"    ♻ Observación {obs_folio} existe en backend pero sin respuestas. Se re-analizará si hay OpenAI key.")
+                        # Si no tiene respuestas, tratarla como nueva para volver a analizar
+                        if obs_url and creds and not skip_analysis and OPENAI_API_KEY:
+                            print(f"    - Re-descargando observación {obs_folio} para completar análisis OpenAI...")
+                            obs_filename = f"{expediente_id}_obs_{d_idx}"
+                            obs_temp = os.path.join(temp_dir, obs_filename + '_temp')
+                            succ, ext = download_document(obs_url, obs_temp, session)
+                            if succ:
+                                obs_local = os.path.join(temp_dir, obs_filename + ext)
+                                try: os.replace(obs_temp, obs_local)
+                                except: obs_local = obs_temp
+                                
+                                print(f"    - Enviando observación {obs_folio} a OpenAI para análisis...")
+                                analysis = analyze_observation_with_openai(
+                                    obs_local, ice_local_path, 
+                                    {'sender': obs_sender, 'addressee': obs_addressee, 'date': obs_date},
+                                    expediente_files=expediente_files_metadata, creds=creds, temp_dir=temp_analysis_dir, ice_drive_url=ice_drive_url,
+                                    client=openai_client
+                                )
+                                answer_ice = normalize_direct_statement(analysis.get('answer_ice', ''))
+                                answer_expediente = normalize_direct_statement(analysis.get('answer_expediente', ''))
+                                content_summary = normalize_direct_statement(analysis.get('content_summary', analysis.get('content', '')))
+                                if not content:
+                                    extracted = extract_observation_text(obs_local)
+                                    content = extracted if extracted else "No se pudo extraer texto"
+                                print(f"    - OpenAI respondió: content={len(content_summary or '')} chars, answer_ice={len(answer_ice or '')} chars, answer_exp={len(answer_expediente or '')} chars")
+
+                                try: os.remove(obs_local)
+                                except: pass
                 else:
+                    print(f"    - Observación {obs_folio} es nueva (firma no existe en backend)")
                     if obs_url and creds and not skip_analysis:
-                        print(f"    - Descargando observación {obs_folio} para análisis OpenAI...")
+                        print(f"    - Descargando observación {obs_folio}...")
                         obs_filename = f"{expediente_id}_obs_{d_idx}"
                         obs_temp = os.path.join(temp_dir, obs_filename + '_temp')
                         succ, ext = download_document(obs_url, obs_temp, session)
@@ -2349,6 +2377,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                             
                             extracted = extract_observation_text(obs_local)
                             content = extracted if extracted else "No se pudo extraer texto"
+                            print(f"    - Texto extraído: {len(content)} caracteres")
                             
                             # Upsert PAC Document
                             doc_payload = build_document_payload(
@@ -2361,7 +2390,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                 recipient=obs_addressee
                             )
                             d_action, d_id = backend.upsert_document(doc_payload)
-                            print(f"    [Backend] Documento {obs_filename+ext} upserted: {d_action}")
+                            print(f"    [Backend] Documento {obs_filename+ext} upserted: {d_action} (id={d_id})")
 
                             if generate_embeddings and content and not is_openai_extraction_failure_text(content):
                                 print(f"    - Generando embeddings para {obs_filename+ext}...")
@@ -2374,12 +2403,15 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                                 document_id=d_id,
                                                 chunk_index=idx,
                                                 text_content=chunk_data['text'],
-                                                embedding=chunk_data['embedding']
+                                                embedding=chunk_data['embedding'],
+                                                embedding_model=embedding_model,
+                                                embedding_dimension=embedding_dimensions
                                             )
                                             backend.upsert_document_chunk(c_payload)
                                         print(f"    [Backend] {len(embedded_chunks)} chunks upserted para {obs_filename+ext}")
 
                             if OPENAI_API_KEY:
+                                print(f"    - Enviando observación {obs_folio} a OpenAI para análisis...")
                                 analysis = analyze_observation_with_openai(
                                     obs_local, ice_local_path, 
                                     {'sender': obs_sender, 'addressee': obs_addressee, 'date': obs_date},
@@ -2389,9 +2421,18 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                 answer_ice = normalize_direct_statement(analysis.get('answer_ice', ''))
                                 answer_expediente = normalize_direct_statement(analysis.get('answer_expediente', ''))
                                 content_summary = normalize_direct_statement(analysis.get('content_summary', analysis.get('content', '')))
+                                print(f"    - OpenAI respondió: content={len(content_summary or '')} chars, answer_ice={len(answer_ice or '')} chars, answer_exp={len(answer_expediente or '')} chars")
+                            else:
+                                print(f"    ⚠ No hay OPENAI_API_KEY, saltando análisis de observación {obs_folio}")
 
                             try: os.remove(obs_local)
                             except: pass
+                        else:
+                            print(f"    ⚠ Error descargando observación {obs_folio}, continuando...")
+                    elif not obs_url:
+                        print(f"    ⚠ Observación {obs_folio} no tiene URL de documento")
+                    elif not creds:
+                        print(f"    ⚠ No hay credenciales S3 configuradas")
 
                 obs_payload = build_observation_payload(
                     case_id=expediente_id, folio=obs_folio, sender=obs_sender, addressee=obs_addressee,
@@ -2400,7 +2441,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     project_holder=titular, project_submitted_at=fecha_pres
                 )
                 o_action, o_id = backend.upsert_observation(obs_payload)
-                print(f"    [Backend] Observación {obs_folio} upserted: {o_action}")
+                print(f"    [Backend] Observación {obs_folio} upserted: {o_action} (id={o_id})")
 
             # D. ICE EMBEDDED OBSERVATIONS
             if ice_local_path and os.path.exists(ice_local_path) and OPENAI_API_KEY and not skip_analysis:

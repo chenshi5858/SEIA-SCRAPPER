@@ -1,7 +1,7 @@
 import time
 import argparse
 import builtins
-from urllib.parse import urljoin, urlparse, quote
+from urllib.parse import urljoin, urlparse, quote, unquote
 import os
 import json
 import io
@@ -431,6 +431,8 @@ def build_s3_url(bucket_name, key):
 
 def extract_file_id_from_drive_url(url):
     # Backward-compatible name: now extracts S3 object key from URL.
+    # Always returns the key URL-decoded (e.g. %C3%B3 → ó) so it matches
+    # the actual S3 key stored by build_s3_key.
     if not url or not isinstance(url, str) or url is None:
         return None
 
@@ -440,16 +442,18 @@ def extract_file_id_from_drive_url(url):
 
     if raw.startswith('s3://'):
         parsed = urlparse(raw)
-        return parsed.path.lstrip('/') or None
+        key = unquote(parsed.path.lstrip('/'))
+        return key or None
 
     parsed = urlparse(raw)
     if parsed.scheme in ('http', 'https'):
-        path = parsed.path.lstrip('/')
+        path = unquote(parsed.path.lstrip('/'))
         host = parsed.netloc.lower()
         bucket = str(S3_BUCKET_NAME or '').lower()
 
         if S3_PUBLIC_BASE_URL and raw.startswith(S3_PUBLIC_BASE_URL.rstrip('/') + '/'):
-            return raw[len(S3_PUBLIC_BASE_URL.rstrip('/') + '/'):]
+            encoded_key = raw[len(S3_PUBLIC_BASE_URL.rstrip('/') + '/'):]
+            return unquote(encoded_key)
 
         if bucket and host.startswith(f'{bucket}.'):
             return path or None
@@ -460,7 +464,8 @@ def extract_file_id_from_drive_url(url):
         return None
 
     # Accept raw object keys too.
-    return raw.lstrip('/')
+    return unquote(raw.lstrip('/'))
+
 
 
 def normalize_observation_url(url):

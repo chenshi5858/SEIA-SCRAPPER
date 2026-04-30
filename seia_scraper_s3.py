@@ -505,55 +505,7 @@ def normalize_text_token(value):
     return re.sub(r'\s+', ' ', str(value).strip().lower())
 
 
-def build_observation_metadata_signature(project_id, sender='', addressee='', date='', url_doc_original=''):
-    """Build a stable fallback signature when URLs differ across runs."""
-    proj = normalize_project_id(project_id)
-    if not proj:
-        return ''
 
-    sender_n = normalize_text_token(sender)
-    addressee_n = normalize_text_token(addressee)
-    date_n = normalize_text_token(date)
-    original_n = normalize_observation_url(url_doc_original)
-
-    if not (sender_n or addressee_n or date_n):
-        return ''
-
-    return f"{proj}|sig|{sender_n}|{addressee_n}|{date_n}|{original_n}"
-
-
-def build_observation_analysis_keys(project_id, url_doc='', url_doc_original=''):
-    """Return candidate keys used to match observations across incremental runs."""
-    proj = normalize_project_id(project_id)
-    if not proj:
-        return []
-
-    raw_doc = str(url_doc or '').strip()
-    raw_doc_original = str(url_doc_original or '').strip()
-    candidates = [
-        normalize_observation_url(url_doc),
-        normalize_observation_url(url_doc_original),
-        raw_doc,
-        raw_doc_original,
-    ]
-
-    keys = []
-    for candidate in candidates:
-        if not candidate:
-            continue
-        key = f"{proj}|{candidate}"
-        if key not in keys:
-            keys.append(key)
-    return keys
-
-
-def find_existing_analysis_entry(index_map, project_id, url_doc='', url_doc_original=''):
-    """Find a previously analyzed observation by stable/legacy keys."""
-    for key in build_observation_analysis_keys(project_id, url_doc, url_doc_original):
-        cached = index_map.get(key)
-        if cached:
-            return cached
-    return None
 
 
 def check_file_exists_in_drive(creds, file_name, folder_id):
@@ -2130,6 +2082,14 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             )
             action, p_id = backend.upsert_project(project_payload)
             print(f"  [Backend] Proyecto {expediente_id} upserted: {action}")
+
+            # Incremental: saltar proyectos cerrados que ya fueron scrapeados
+            ESTADOS_ABIERTOS = {'no calificado', 'en calificación', 'en evaluación', 'en admisibilidad'}
+            if incremental and action == 'unchanged':
+                estado_lower = estado.lower().strip()
+                if estado_lower and estado_lower not in ESTADOS_ABIERTOS:
+                    print(f"  ⏭ Proyecto {expediente_id} cerrado (estado='{estado}') y ya scrapeado. Saltando.")
+                    continue
 
             a_eval = soup.find('a', string=lambda s: s and 'Expediente de Evaluación' in s)
             eval_url = None

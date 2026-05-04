@@ -978,13 +978,48 @@ def is_openai_extraction_failure_text(text):
 
 
 def extract_text_from_html(html_path):
-    """Extract text content from an HTML file."""
+    """Extract text content from an HTML file, removing UI elements and noise."""
     try:
         with open(html_path, 'r', encoding='utf-8', errors='ignore') as f:
             soup = BeautifulSoup(f.read(), 'lxml')
-            # Remove script and style elements
-            for script in soup(["script", "style", "noscript", "svg"]):
-                script.decompose()
+
+            # Remove non-content elements: scripts, styles, navigation, forms, buttons, etc.
+            tags_to_remove = [
+                "script", "style", "noscript", "svg", "iframe",
+                "nav", "header", "footer", "aside",
+                "button", "input", "select", "textarea", "option",
+                "form", "label",
+                "meta", "link",
+            ]
+            for tag in soup(tags_to_remove):
+                tag.decompose()
+
+            # Remove elements by common SEIA UI classes/ids
+            ui_selectors = [
+                '[class*="navbar"]', '[class*="menu"]', '[class*="sidebar"]',
+                '[class*="breadcrumb"]', '[class*="pagination"]', '[class*="footer"]',
+                '[class*="header"]', '[class*="toolbar"]', '[class*="btn"]',
+                '[id*="navbar"]', '[id*="menu"]', '[id*="sidebar"]',
+                '[id*="footer"]', '[id*="header"]', '[id*="toolbar"]',
+            ]
+            for selector in ui_selectors:
+                for el in soup.select(selector):
+                    el.decompose()
+
+            # Remove common SEIA UI text patterns (hidden links, print buttons, etc.)
+            seia_noise_patterns = [
+                'volver', 'imprimir', 'cerrar sesión', 'cerrar sesion',
+                'inicio', 'mapa del sitio', 'contáctenos', 'contactenos',
+                'servicio de evaluación ambiental', 'gobierno de chile',
+                'todos los derechos reservados', 'política de privacidad',
+                'condiciones de uso',
+            ]
+            for el in soup.find_all(string=True):
+                text_lower = el.strip().lower()
+                if text_lower and len(text_lower) < 60:
+                    if any(pattern in text_lower for pattern in seia_noise_patterns):
+                        el.extract()
+
             text = soup.get_text(separator='\n')
             return clean_extracted_text(text)
     except Exception as e:

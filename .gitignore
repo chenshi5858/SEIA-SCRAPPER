@@ -1,4 +1,5 @@
 .venv/
+venv/
 rag_index/
 temp_extracted_docs/
 downloaded_docs

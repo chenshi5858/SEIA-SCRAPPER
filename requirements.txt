@@ -1,16 +1,24 @@
-selenium>=4.10.0
-webdriver-manager>=3.8.5
-pandas>=2.0.0
-openpyxl>=3.0.0
+# === SEIA Scraper - Dependencias ===
+
+# HTTP y Web Scraping
+requests>=2.31.0
 beautifulsoup4>=4.12.0
 lxml>=4.9.0
-requests>=2.31.0
+
+# Almacenamiento S3 / DigitalOcean Spaces
 boto3>=1.34.0
-numpy>=1.26.0
+
+# API de OpenAI (análisis + embeddings)
 openai>=1.0.0
+
+# Extracción de texto de PDFs
 pypdf>=4.2.0
+PyPDF2>=3.0.0
 PyMuPDF>=1.24.0
-Pillow>=10.0.0
+
+# OCR (para PDFs escaneados sin texto seleccionable)
 pytesseract>=0.3.10
-sentence-transformers>=3.0.0
-tqdm>=4.66.0
+Pillow>=10.0.0
+
+# Variables de entorno
+python-dotenv>=1.0.0

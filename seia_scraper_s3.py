@@ -9,7 +9,7 @@ import shutil
 import html as html_lib
 import unicodedata
 import re
-import datetime
+from datetime import datetime
 
 import requests
 import boto3

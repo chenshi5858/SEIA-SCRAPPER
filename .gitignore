@@ -2,6 +2,8 @@
 rag_index/
 temp_extracted_docs/
 downloaded_docs
+logs/
+temp_docs/
 *.log
 *.tmp
 __pycache__/

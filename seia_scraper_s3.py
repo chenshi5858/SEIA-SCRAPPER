@@ -353,8 +353,10 @@ def tee_print(*args, **kwargs):
 def setup_logging():
     """Initialize logging to file and console"""
     global LOG_FILE, PRINT_PATCHED
+    logs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs')
+    os.makedirs(logs_dir, exist_ok=True)
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    log_filename = f'scraper_log_{timestamp}.txt'
+    log_filename = os.path.join(logs_dir, f'scraper_log_{timestamp}.txt')
     LOG_FILE = open(log_filename, 'w', encoding='utf-8')
 
     if not PRINT_PATCHED:
@@ -2494,15 +2496,22 @@ if __name__ == '__main__':
     parser.add_argument('--incremental', action='store_true', help='Incremental mode')
     parser.add_argument('--embeddings', action='store_true', help='Generate and upload embeddings')
     args = parser.parse_args()
-    
-    scrape(
-        headless=args.headless,
-        out_xlsx=args.out_xlsx,
-        max_pages=args.max_pages,
-        presentacion_min=args.presentacion_min,
-        presentacion_max=args.presentacion_max,
-        project_sector=args.project_sector,
-        skip_analysis=args.skip_analysis,
-        incremental=args.incremental,
-        generate_embeddings=args.embeddings
-    )
+
+    log_file = setup_logging()
+    print(f"📝 Log guardado en: {log_file}")
+
+    try:
+        scrape(
+            headless=args.headless,
+            out_xlsx=args.out_xlsx,
+            max_pages=args.max_pages,
+            presentacion_min=args.presentacion_min,
+            presentacion_max=args.presentacion_max,
+            project_sector=args.project_sector,
+            skip_analysis=args.skip_analysis,
+            incremental=args.incremental,
+            generate_embeddings=args.embeddings
+        )
+    finally:
+        close_logging()
+

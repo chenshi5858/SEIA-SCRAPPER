@@ -2141,11 +2141,15 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 a_eval2 = soup.find('a', href=lambda h: h and 'expedientesEvaluacion' in h)
                 if a_eval2: eval_url = urljoin(BASE, a_eval2['href'])
 
+            if not eval_url:
+                print(f"  ⚠ No se encontró pestaña de Expediente de Evaluación para {expediente_id}")
+
             pac_docs = []
             ice_local_path = None
             ice_drive_url = ''
 
             if eval_url:
+                print(f"  - Accediendo Expediente de Evaluación: {eval_url}")
                 r2 = session.get(eval_url, timeout=30)
                 r2.raise_for_status()
                 eval_soup = BeautifulSoup(r2.text, 'lxml')
@@ -2193,6 +2197,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                             )
                                             backend.upsert_document_chunk(c_payload)
                                         print(f"    [Backend] {len(embedded_chunks)} chunks upserted para ICE {final_ice_name}")
+                elif ice_exists:
+                    print(f"  - ICE detectado pero sin credenciales S3 para descargarlo")
+                else:
+                    print(f"  - No se detectó ICE para este proyecto")
 
                 pac_url = None
                 for tag in eval_soup.find_all(attrs={'onclick': True}):
@@ -2208,17 +2216,23 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
 
                 pac_html = None
                 if pac_url:
+                    print(f"  - Accediendo Participación Ciudadana: {pac_url}")
                     try:
                         rp = session.get(pac_url, timeout=30)
                         rp.raise_for_status()
                         pac_html = rp.text
+                        print(f"  - PAC HTML recibido: {len(pac_html)} caracteres")
                     except Exception as e:
-                        print(' - error fetching PAC content', e)
+                        print(f'  ⚠ Error fetching PAC content: {e}')
+                else:
+                    print(f"  - No se detectó endpoint de Participación Ciudadana (PAC)")
 
                 source_html = pac_html or r2.text
                 pac_docs = extract_documents_from_pac_html(source_html)
                 if not pac_docs:
                     pac_docs = extract_documents_from_evaluacion_html(source_html)
+                if not pac_docs:
+                    print(f"  - No se encontraron documentos de observación en el HTML (PAC ni evaluación)")
 
             # Para análisis de embeddings pasaremos vacíos los expedientes
             exp_docs = get_expediente_documents(expediente_id, session)

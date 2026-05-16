@@ -1763,6 +1763,36 @@ def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=
     return False, ''
 
 
+def classify_document_type(doc_name):
+    """Clasifica un documento de expediente según su nombre original del HTML.
+
+    Debe ejecutarse sobre el nombre *crudo* (antes de sanitizar), ya que la
+    sanitización elimina los paréntesis que contienen las siglas (ICE), (DIA), etc.
+
+    Retorna uno de: ICSARA_ADENDA, ICSARA_DIA, ICSARA_EIA, ICE, DIA, OTROS.
+    """
+    name_lower = (doc_name or '').lower().strip()
+
+    # ICSARA variants — siempre contienen "aclaraciones" + el tipo específico
+    if 'aclaraciones' in name_lower:
+        if 'adenda' in name_lower:
+            return 'ICSARA_ADENDA'
+        if 'dia' in name_lower:
+            return 'ICSARA_DIA'
+        if 'eia' in name_lower:
+            return 'ICSARA_EIA'
+
+    # ICE — "informe consolidado de la evaluación ... (ICE)"
+    if 'informe consolidado' in name_lower and ('ice' in name_lower or 'evaluación de impacto' in name_lower or 'evaluacion de impacto' in name_lower):
+        return 'ICE'
+
+    # DIA — "declaración de impacto ambiental (DIA)"
+    if 'declaración de impacto ambiental' in name_lower or 'declaracion de impacto ambiental' in name_lower:
+        return 'DIA'
+
+    return 'OTROS'
+
+
 def get_expediente_documents(expediente_id, session):
     """
     Extrae todos los documentos de la pestaña "Expediente de Evaluación de Impacto Ambiental"
@@ -2172,6 +2202,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                             original_filename=final_ice_name,
                             bucket_key=build_s3_key(ice_storage_prefix, final_ice_name),
                             title=f"ICE {expediente_id} - {nombre}",
+                            document_type='ICE',
                             sea_submitted_at=fecha_pres,
                             uploaded_by=titular,
                         )
@@ -2252,6 +2283,9 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     if not edoc_url:
                         continue
 
+                    # Clasificar tipo de documento ANTES de sanitizar el nombre
+                    edoc_type = classify_document_type(edoc_name_raw)
+
                     # Sanitize filename
                     safe_name = re.sub(r'[^\w\-.]', '_', edoc_name_raw)[:80]
                     edoc_filename = f"{expediente_id}_exp_{e_idx}_{safe_name}"
@@ -2278,6 +2312,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                             original_filename=edoc_final_name,
                             bucket_key=build_s3_key(exp_storage_prefix, edoc_final_name),
                             title=edoc_name_raw or f"Expediente {expediente_id} - Folio {edoc_folio or e_idx}",
+                            document_type=edoc_type,
                             sea_submitted_at=edoc_fecha,
                             uploaded_by=edoc_remitido,
                             recipient=edoc_destinatario,

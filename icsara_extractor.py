@@ -22,10 +22,15 @@ from typing import Any
 
 # Patrones de ruido que se repiten en cada página del ICSARA
 _VALIDATOR_PATTERN = re.compile(
-    r'Para\s+validar\s+las\s+firmas\s+de\s+este\s+documento\s+usted\s+debe\s+'
-    r'ingresar\s+a\s+la\s+siguiente\s+url\s*'
-    r'https?://validador\.sea\.gob\.cl/validar/\d+',
-    re.IGNORECASE | re.DOTALL,
+    r'^[^\n]*Para\s+validar\s+las\s+firmas\s+de\s+este\s+documento\s+usted\s+debe\s+'
+    r'ingresar\s+a\s+la\s+siguiente\s+url[ \t]*'
+    r'(?:\n?[^\n]*https?://validador\.sea\.gob\.cl/validar/[A-Za-z0-9]+)?[^\n]*$',
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_VALIDATOR_URL_PATTERN = re.compile(
+    r'^[^\n]*https?://validador\.sea\.gob\.cl/validar/[A-Za-z0-9]+[^\n]*$',
+    re.IGNORECASE | re.MULTILINE,
 )
 
 # Bloque de firma QR (imagen + texto de validación) — puede tener variantes
@@ -60,6 +65,7 @@ def clean_icsara_text(raw_text: str) -> str:
 
     # Eliminar bloques de validador
     text = _VALIDATOR_PATTERN.sub('', text)
+    text = _VALIDATOR_URL_PATTERN.sub('', text)
 
     # Eliminar bloques de firma
     text = _SIGNATURE_BLOCK_PATTERN.sub('', text)
@@ -104,23 +110,22 @@ def clean_icsara_text(raw_text: str) -> str:
 # Fase 2: Pre-segmentación con regex
 # ---------------------------------------------------------------------------
 
-# Patrón para observaciones con numeración jerárquica: "1.1.1", "1.1.1.", "7.5.1.10."
-# Debe estar al inicio de línea (o tras espacios) seguido de un espacio y texto
-_OBS_INDEX_PATTERN = re.compile(
-    r'^[ \t]*(\d+(?:\.\d+)+\.?)\s+',
+# Patrón para encabezados numerados: "1.1", "1.1.1.", "7.5.1.10."
+# En ICSARA el mismo formato puede ser título, subtítulo u observación.
+_NUMERIC_HEADING_PATTERN = re.compile(
+    r'^[ \t]*(\d+(?:\.\d+)+\.?)\s+([^\n]+)',
     re.MULTILINE,
 )
 
-# Patrón para capítulos principales: "1.1 Título", "1.4 Patrimonio Cultural"
-# Solo 2 niveles de profundidad = título de sección
-_CHAPTER_PATTERN = re.compile(
-    r'^[ \t]*(\d+\.\d+)\s+([A-ZÁÉÍÓÚÑÜ][^\n]+)',
+# Patron para capitulos numerados de primer nivel: "1. Descripcion de proyecto."
+_TOP_LEVEL_NUMERIC_CHAPTER_PATTERN = re.compile(
+    r'^[ \t]*(\d+)\.\s+([A-ZÁÉÍÓÚÑÜ][^\n]+)',
     re.MULTILINE,
 )
 
-# Patrón para capítulos romanos: "I. DESCRIPCIÓN DE PROYECTO", "II. MEDIO AMBIENTE"
+# Patrón para capítulos romanos: "I. DESCRIPCIÓN DE PROYECTO", "IV. ESTABLECIMIENTO..."
 _ROMAN_CHAPTER_PATTERN = re.compile(
-    r'^[ \t]*(I{1,3}|IV|V|VI{0,3}|IX|X{0,3})\.\s+([A-ZÁÉÍÓÚÑÜ][^\n]+)',
+    r'^[ \t]*([IVXLCDM]+)\.\s+([A-ZÁÉÍÓÚÑÜ][^\n]+)',
     re.MULTILINE,
 )
 
@@ -133,98 +138,219 @@ def _get_depth(index: str) -> int:
     return len(index.rstrip('.').split('.'))
 
 
+def _looks_like_section_title(title: str) -> bool:
+    """Heuristica conservadora para evitar confundir bullets romanos con capitulos."""
+    text = str(title or '').strip()
+    if not text:
+        return False
+
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return False
+
+    uppercase_count = sum(1 for ch in letters if ch.isupper())
+    uppercase_ratio = uppercase_count / len(letters)
+
+    # Los capitulos romanos en ICSARA suelen estar en mayusculas y ser cortos.
+    # En cambio, bullets como "II. Presentar un programa..." son oraciones.
+    return uppercase_ratio >= 0.65 and len(text) <= 140
+
+
+def _is_descendant_index(child_index: str, parent_index: str) -> bool:
+    """True si child_index esta bajo parent_index en la jerarquia."""
+    parent = parent_index.rstrip('.')
+    child = child_index.rstrip('.')
+    return child.startswith(parent + '.') and _get_depth(child) > _get_depth(parent)
+
+
+def _find_next_boundary(
+    *,
+    start: int,
+    current_depth: int | None,
+    numeric_headings: list[dict[str, Any]],
+    roman_chapters: list[dict[str, Any]],
+    same_or_parent_only: bool,
+    top_level_chapters: list[dict[str, Any]] | None = None,
+) -> int | None:
+    """Encuentra el siguiente limite estructural despues de start."""
+    candidates: list[int] = []
+
+    for heading in numeric_headings:
+        if heading['start'] <= start:
+            continue
+        if same_or_parent_only and current_depth is not None:
+            if heading['depth'] > current_depth:
+                continue
+        candidates.append(heading['start'])
+
+    for chapter in roman_chapters:
+        if chapter['start'] > start:
+            candidates.append(chapter['start'])
+
+    for chapter in top_level_chapters or []:
+        if chapter['start'] > start:
+            candidates.append(chapter['start'])
+
+    return min(candidates) if candidates else None
+
+
+def _heading_has_descendants(
+    heading: dict[str, Any],
+    numeric_headings: list[dict[str, Any]],
+    roman_chapters: list[dict[str, Any]],
+    top_level_chapters: list[dict[str, Any]],
+    text_length: int,
+) -> bool:
+    """Determina si un encabezado numerado funciona como seccion.
+
+    Ejemplos reales:
+      - "1.4 Patrimonio Cultural" seguido de "1.4.1" => seccion.
+      - "4.1 Se solicita..." sin hijos => observacion.
+    """
+    boundary = _find_next_boundary(
+        start=heading['start'],
+        current_depth=heading['depth'],
+        numeric_headings=numeric_headings,
+        roman_chapters=roman_chapters,
+        same_or_parent_only=True,
+        top_level_chapters=top_level_chapters,
+    )
+    if boundary is None:
+        boundary = text_length
+
+    for candidate in numeric_headings:
+        if candidate['start'] <= heading['start']:
+            continue
+        if candidate['start'] >= boundary:
+            break
+        if _is_descendant_index(candidate['index'], heading['index']):
+            return True
+
+    return False
+
+
 def presegment_observations(clean_text: str) -> list[dict[str, Any]]:
-    """Fase 2: Pre-segmenta el texto en candidatos a observación.
+    """Fase 2: Pre-segmenta el texto en candidatos a observacion.
 
-    Identifica los puntos de corte usando patrones de numeración jerárquica
-    y construye la ruta de capítulos.
+    Los ICSARA reales mezclan niveles:
+    - "1.4 Patrimonio Cultural" puede ser subtitulo si contiene "1.4.1".
+    - "4.1 Se solicita..." puede ser observacion directa bajo un capitulo romano.
 
-    Args:
-        clean_text: Texto limpio (post Fase 1).
-
-    Returns:
-        Lista de dicts con:
-        - index: numeración detectada (ej: "1.4.3")
-        - chapter: ruta de capítulos (ej: "Descripción de Proyecto > Patrimonio Cultural")
-        - raw_text: texto completo del segmento
+    Por eso se toma como observacion cada hoja de la jerarquia numerica, y
+    los encabezados con hijos se usan solo para construir el contexto.
     """
     if not clean_text:
         return []
 
-    # 1. Encontrar todos los capítulos romanos (nivel superior)
-    roman_chapters: dict[int, str] = {}
-    for m in _ROMAN_CHAPTER_PATTERN.finditer(clean_text):
-        roman_chapters[m.start()] = m.group(2).strip()
+    roman_chapters: list[dict[str, Any]] = []
+    for match in _ROMAN_CHAPTER_PATTERN.finditer(clean_text):
+        title = match.group(2).strip()
+        if not _looks_like_section_title(title):
+            continue
+        roman_chapters.append({
+            'start': match.start(),
+            'end': match.end(),
+            'title': title,
+        })
 
-    # 2. Encontrar todos los sub-capítulos (X.Y Título)
-    sub_chapters: dict[int, tuple[str, str]] = {}
-    for m in _CHAPTER_PATTERN.finditer(clean_text):
-        idx = m.group(1)
-        title = m.group(2).strip()
-        if _get_depth(idx) == 2:  # Solo sub-capítulos, no observaciones
-            sub_chapters[m.start()] = (idx, title)
+    top_level_chapters: list[dict[str, Any]] = []
+    for match in _TOP_LEVEL_NUMERIC_CHAPTER_PATTERN.finditer(clean_text):
+        top_level_chapters.append({
+            'start': match.start(),
+            'end': match.end(),
+            'index': match.group(1).rstrip('.'),
+            'depth': 1,
+            'title': match.group(2).strip(),
+        })
 
-    # 3. Encontrar todas las observaciones (X.Y.Z o más profundo)
-    obs_matches = []
-    for m in _OBS_INDEX_PATTERN.finditer(clean_text):
-        idx = m.group(1).rstrip('.')
-        depth = _get_depth(idx)
-        if depth >= 3:  # Solo observaciones, no capítulos
-            obs_matches.append((m.start(), m.end(), idx))
+    numeric_headings: list[dict[str, Any]] = []
+    for match in _NUMERIC_HEADING_PATTERN.finditer(clean_text):
+        index = match.group(1).rstrip('.')
+        numeric_headings.append({
+            'start': match.start(),
+            'content_start': match.start(2),
+            'end': match.end(),
+            'index': index,
+            'depth': _get_depth(index),
+            'line_text': match.group(2).strip(),
+        })
 
-    if not obs_matches:
+    if not numeric_headings:
         return []
 
-    # 4. Construir segmentos con contexto de capítulo
+    for heading in numeric_headings:
+        heading['is_chapter'] = _heading_has_descendants(
+            heading=heading,
+            numeric_headings=numeric_headings,
+            roman_chapters=roman_chapters,
+            top_level_chapters=top_level_chapters,
+            text_length=len(clean_text),
+        )
+
+    chapter_headings = [
+        heading for heading in numeric_headings if heading['is_chapter']
+    ]
+    observation_headings = [
+        heading for heading in numeric_headings if not heading['is_chapter']
+    ]
+
     segments = []
-    current_roman = ''
-    current_sub_chapter = ''
-
-    # Ordenar todas las posiciones para rastrear capítulos
-    all_chapter_positions = sorted(roman_chapters.keys())
-    all_sub_positions = sorted(sub_chapters.keys())
-
-    for i, (start, end, idx) in enumerate(obs_matches):
-        # Determinar capítulo romano actual
-        for pos in all_chapter_positions:
-            if pos < start:
-                current_roman = roman_chapters[pos]
-            else:
-                break
-
-        # Determinar sub-capítulo actual
-        for pos in all_sub_positions:
-            if pos < start:
-                sub_idx, sub_title = sub_chapters[pos]
-                # Solo asignar si el sub-capítulo es padre del índice actual
-                if idx.startswith(sub_idx + '.'):
-                    current_sub_chapter = sub_title
-            else:
-                break
-
-        # Construir ruta de capítulo
+    for heading in observation_headings:
         chapter_parts = []
-        if current_roman:
-            chapter_parts.append(current_roman)
-        if current_sub_chapter:
-            chapter_parts.append(current_sub_chapter)
-        chapter = ' > '.join(chapter_parts)
 
-        # Extraer texto hasta el siguiente índice
-        if i + 1 < len(obs_matches):
-            next_start = obs_matches[i + 1][0]
-        else:
+        roman_parent = ''
+        roman_parent_start = -1
+        for chapter in roman_chapters:
+            if chapter['start'] < heading['start']:
+                roman_parent = chapter['title']
+                roman_parent_start = chapter['start']
+            else:
+                break
+
+        top_level_parent = ''
+        for chapter in top_level_chapters:
+            if (
+                chapter['start'] < heading['start']
+                and chapter['start'] > roman_parent_start
+                and heading['index'].startswith(chapter['index'] + '.')
+            ):
+                top_level_parent = chapter['title']
+            elif chapter['start'] > heading['start']:
+                break
+        if top_level_parent:
+            chapter_parts.append(top_level_parent)
+        elif roman_parent:
+            chapter_parts.append(roman_parent)
+
+        numeric_parents = [
+            parent
+            for parent in chapter_headings
+            if (
+                parent['start'] < heading['start']
+                and _is_descendant_index(heading['index'], parent['index'])
+            )
+        ]
+        numeric_parents.sort(key=lambda item: item['depth'])
+        chapter_parts.extend(parent['line_text'] for parent in numeric_parents)
+
+        next_start = _find_next_boundary(
+            start=heading['start'],
+            current_depth=None,
+            numeric_headings=numeric_headings,
+            roman_chapters=roman_chapters,
+            same_or_parent_only=False,
+            top_level_chapters=top_level_chapters,
+        )
+        if next_start is None:
             next_start = len(clean_text)
 
-        raw_text = clean_text[end:next_start].strip()
-
-        # Filtrar segmentos demasiado cortos (probablemente no son observaciones)
+        raw_text = clean_text[heading['content_start']:next_start].strip()
         if len(raw_text) < 20:
             continue
 
         segments.append({
-            'index': idx,
-            'chapter': chapter,
+            'index': heading['index'],
+            'chapter': ' > '.join(chapter_parts),
             'raw_text': raw_text,
         })
 
@@ -252,6 +378,7 @@ Responde EXCLUSIVAMENTE con un JSON con esta estructura:
 Reglas:
 - Preserva el texto COMPLETO de cada observación, no lo resumas ni lo recortes.
 - Mantén tablas, coordenadas, referencias legales y datos técnicos tal cual.
+- Preserva viñetas, numerales internos (i., ii., a), b), •) y saltos de tabla; no conviertas listas o tablas en un resumen narrativo.
 - Un fragmento que solo introduce un tema sin hacer una solicitud concreta NO es una observación válida.
 - Responde SOLO con JSON válido, sin texto adicional."""
 

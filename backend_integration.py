@@ -284,6 +284,45 @@ def build_chunk_payload(
     return payload
 
 
+def build_icsara_observation_signature(
+    document_id: int | str,
+    observation_index: str,
+) -> str:
+    """Construye firma SHA1 para deduplicar observaciones ICSARA.
+
+    Usa document_id + observation_index como clave de unicidad.
+    """
+    parts = [
+        str(document_id).strip(),
+        normalize_text(observation_index),
+    ]
+    return sha1_text("|".join(parts))
+
+
+def build_icsara_observation_payload(
+    document_id: int,
+    project_case_id: int | str,
+    observation_index: str,
+    chapter: str = "",
+    content: str = "",
+) -> dict[str, Any]:
+    """Construye payload para POST /api/core/icsara-observations/upsert/.
+
+    Incluye el cálculo de la firma determinista.
+    """
+    signature = build_icsara_observation_signature(
+        document_id=document_id,
+        observation_index=observation_index,
+    )
+
+    return {
+        "document_id": safe_int(document_id),
+        "project_case_id": safe_int(project_case_id),
+        "observation_index": normalize_text(observation_index),
+        "chapter": normalize_text(chapter),
+        "content": normalize_text(content) or "Sin contenido extraíble",
+        "observation_signature": signature,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -321,6 +360,7 @@ class BackendClient:
         self.projects_upsert_url = urljoin(self.core_root, "projects/upsert/")
         self.observations_upsert_url = urljoin(self.core_root, "observations/upsert/")
         self.observations_check_url = urljoin(self.core_root, "observations/check-signatures/")
+        self.icsara_observations_upsert_url = urljoin(self.core_root, "icsara-observations/upsert/")
         self.documents_upsert_url = urljoin(self.docs_root, "documents/upsert/")
         self.chunks_upsert_url = urljoin(self.docs_root, "document-chunks/upsert/")
 
@@ -421,3 +461,22 @@ class BackendClient:
         except Exception as e:
             print(f"[ERR] chunk upsert error: {e}")
             return "failed", None
+
+    def upsert_icsara_observation(self, payload: dict[str, Any]) -> tuple[str, int | None]:
+        """Upsert observación ICSARA. Returns (action, icsara_observation_id)."""
+        try:
+            resp = self.session.post(
+                self.icsara_observations_upsert_url,
+                json=payload,
+                timeout=self.timeout,
+            )
+            if resp.status_code in (200, 201):
+                data = resp.json()
+                return data.get("action", "created"), data.get("id")
+            else:
+                print(f"[ERR] ICSARA observation upsert failed: {resp.status_code} {resp.text[:200]}")
+                return "failed", None
+        except Exception as e:
+            print(f"[ERR] ICSARA observation upsert error: {e}")
+            return "failed", None
+

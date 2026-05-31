@@ -23,9 +23,11 @@ from backend_integration import (
     build_observation_signature,
     build_document_payload,
     build_chunk_payload,
+    build_icsara_observation_payload,
     normalize_backend_date,
     normalize_backend_datetime,
 )
+from icsara_extractor import extract_icsara_observations
 
 # OpenAI and PDF parsing
 from openai import OpenAI
@@ -2340,6 +2342,32 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                         )
                                         backend.upsert_document_chunk(c_payload)
                                     print(f"    [Backend] {len(embedded_chunks)} chunks upserted para {edoc_final_name}")
+
+                        # ICSARA observation extraction (for ICSARA documents only)
+                        if edoc_type in ('ICSARA_ADENDA', 'ICSARA_DIA', 'ICSARA_EIA') and ed_id and ed_action == 'created':
+                            print(f"    - Extrayendo observaciones del ICSARA {edoc_final_name}...")
+                            try:
+                                icsara_obs = extract_icsara_observations(
+                                    edoc_local,
+                                    openai_client=openai_client,
+                                    extract_text_fn=extract_observation_text,
+                                )
+                                if icsara_obs:
+                                    print(f"    - Encontradas {len(icsara_obs)} observaciones ICSARA")
+                                    for iobs in icsara_obs:
+                                        iobs_payload = build_icsara_observation_payload(
+                                            document_id=ed_id,
+                                            project_case_id=expediente_id,
+                                            observation_index=iobs['observation_index'],
+                                            chapter=iobs.get('chapter', ''),
+                                            content=iobs['content'],
+                                        )
+                                        iobs_action, iobs_id = backend.upsert_icsara_observation(iobs_payload)
+                                        print(f"      [Backend] ICSARA obs {iobs['observation_index']} upserted: {iobs_action}")
+                                else:
+                                    print(f"    - No se encontraron observaciones en el ICSARA")
+                            except Exception as icsara_err:
+                                print(f"    ⚠ Error extrayendo observaciones ICSARA: {icsara_err}")
 
                         try:
                             os.remove(edoc_local)

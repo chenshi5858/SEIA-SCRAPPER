@@ -1765,7 +1765,7 @@ def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=
     return False, ''
 
 
-def classify_document_type(doc_name):
+def classify_document_type(doc_name, presentation_type=''):
     """Clasifica un documento de expediente según su nombre original del HTML.
 
     Debe ejecutarse sobre el nombre *crudo* (antes de sanitizar), ya que la
@@ -1773,16 +1773,20 @@ def classify_document_type(doc_name):
 
     Retorna uno de: ICSARA_ADENDA, ICSARA_DIA, ICSARA_EIA, ICE, DIA, OTROS.
     """
-    name_lower = (doc_name or '').lower().strip()
+    name_lower = normalize_typology_text(doc_name)
+    presentation_lower = normalize_typology_text(presentation_type)
 
     # ICSARA variants — siempre contienen "aclaraciones" + el tipo específico
-    if 'aclaraciones' in name_lower:
-        if 'adenda' in name_lower:
+    if 'aclaraciones' in name_lower and 'informe consolidado' in name_lower:
+        if 'adenda' in name_lower or 'complementario' in name_lower:
             return 'ICSARA_ADENDA'
-        if 'dia' in name_lower:
-            return 'ICSARA_DIA'
-        if 'eia' in name_lower:
+        if (
+            'eia' in name_lower
+            or 'estudio de impacto ambiental' in name_lower
+            or 'eia' in presentation_lower
+        ):
             return 'ICSARA_EIA'
+        return 'ICSARA_DIA'
 
     # ICE — "informe consolidado de la evaluación ... (ICE)"
     if 'informe consolidado' in name_lower and ('ice' in name_lower or 'evaluación de impacto' in name_lower or 'evaluacion de impacto' in name_lower):
@@ -2040,7 +2044,8 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
            generate_embeddings=False,
            embedding_model=OPENAI_EMBEDDING_MODEL_DEFAULT, embedding_dimensions=None,
            embedding_chunk_size=1200, embedding_chunk_overlap=150, embedding_batch_size=32,
-           embedding_doc_types=None, embedding_max_docs=None):
+           embedding_doc_types=None, embedding_max_docs=None,
+           process_reused_icsara=True):
     
     session = requests.Session()
     session.headers.update({'User-Agent': 'Mozilla/5.0 (compatible; SEIA-scraper/2.0)'} )
@@ -2286,7 +2291,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         continue
 
                     # Clasificar tipo de documento ANTES de sanitizar el nombre
-                    edoc_type = classify_document_type(edoc_name_raw)
+                    edoc_type = classify_document_type(edoc_name_raw, tipo_present)
 
                     # Sanitize filename
                     safe_name = re.sub(r'[^\w\-.]', '_', edoc_name_raw)[:80]
@@ -2321,11 +2326,13 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         )
                         ed_action, ed_id = backend.upsert_document(edoc_payload)
                         expediente_files_metadata.append({'name': edoc_final_name, 'drive_url': build_s3_url(S3_BUCKET_NAME, build_s3_key(exp_storage_prefix, edoc_final_name))})
-                        print(f"    [Backend] Expediente doc {edoc_final_name} upserted: {ed_action}")
+                        print(f"    [Backend] Expediente doc {edoc_final_name} upserted: {ed_action} (type={edoc_type})")
 
                         # Embeddings (optional)
+                        edoc_text_cache = ''
                         if generate_embeddings and ed_id:
                             edoc_text = extract_observation_text(edoc_local)
+                            edoc_text_cache = edoc_text or ''
                             if edoc_text and not is_openai_extraction_failure_text(edoc_text):
                                 print(f"    - Generando embeddings para {edoc_final_name}...")
                                 chunks = chunk_text_for_embeddings(edoc_text, chunk_size=embedding_chunk_size, chunk_overlap=embedding_chunk_overlap)
@@ -2344,13 +2351,25 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                     print(f"    [Backend] {len(embedded_chunks)} chunks upserted para {edoc_final_name}")
 
                         # ICSARA observation extraction (for ICSARA documents only)
-                        if edoc_type in ('ICSARA_ADENDA', 'ICSARA_DIA', 'ICSARA_EIA') and ed_id and ed_action == 'created':
-                            print(f"    - Extrayendo observaciones del ICSARA {edoc_final_name}...")
+                        is_icsara_doc = edoc_type in ('ICSARA_ADENDA', 'ICSARA_DIA', 'ICSARA_EIA')
+                        should_process_icsara = (
+                            is_icsara_doc
+                            and ed_id
+                            and (ed_action in ('created', 'updated') or process_reused_icsara)
+                        )
+                        if should_process_icsara:
+                            print(
+                                f"    - Extrayendo observaciones del ICSARA {edoc_final_name} "
+                                f"(doc_action={ed_action})..."
+                            )
                             try:
+                                icsara_extract_text_fn = extract_observation_text
+                                if edoc_text_cache and not is_openai_extraction_failure_text(edoc_text_cache):
+                                    icsara_extract_text_fn = lambda _path, cached=edoc_text_cache: cached
                                 icsara_obs = extract_icsara_observations(
                                     edoc_local,
                                     openai_client=openai_client,
-                                    extract_text_fn=extract_observation_text,
+                                    extract_text_fn=icsara_extract_text_fn,
                                 )
                                 if icsara_obs:
                                     print(f"    - Encontradas {len(icsara_obs)} observaciones ICSARA")
@@ -2368,6 +2387,11 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                                     print(f"    - No se encontraron observaciones en el ICSARA")
                             except Exception as icsara_err:
                                 print(f"    ⚠ Error extrayendo observaciones ICSARA: {icsara_err}")
+                        elif is_icsara_doc and ed_id:
+                            print(
+                                f"    - ICSARA {edoc_final_name} omitido "
+                                f"(doc_action={ed_action}, process_reused_icsara={process_reused_icsara})"
+                            )
 
                         try:
                             os.remove(edoc_local)
@@ -2573,6 +2597,11 @@ if __name__ == '__main__':
     parser.add_argument('--skip-analysis', action='store_true', help='Skip analysis')
     parser.add_argument('--incremental', action='store_true', help='Incremental mode')
     parser.add_argument('--embeddings', action='store_true', help='Generate and upload embeddings')
+    parser.add_argument(
+        '--skip-reused-icsara',
+        action='store_true',
+        help='Skip ICSARA observation extraction for documents already present in backend',
+    )
     args = parser.parse_args()
 
     log_file = setup_logging()
@@ -2588,7 +2617,8 @@ if __name__ == '__main__':
             project_sector=args.project_sector,
             skip_analysis=args.skip_analysis,
             incremental=args.incremental,
-            generate_embeddings=args.embeddings
+            generate_embeddings=args.embeddings,
+            process_reused_icsara=not args.skip_reused_icsara
         )
     finally:
         close_logging()

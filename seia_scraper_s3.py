@@ -1436,7 +1436,9 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
                 'ambiental chilenos. Tu tarea es identificar observaciones ciudadanas o de organismos '
                 'que están MENCIONADAS O CITADAS dentro de un documento ICE (Informe Consolidado de '
                 'Evaluación), junto con las respuestas que la autoridad ambiental o el titular da a '
-                'esas observaciones. Respondes siempre en JSON válido, sin texto adicional.'
+                'esas observaciones. Nunca conviertas respuestas, conclusiones, autorizaciones, '
+                'descripciones del proyecto o frases de compatibilidad territorial en observaciones. '
+                'Respondes siempre en JSON válido, sin texto adicional.'
             ),
             tools=[{'type': 'file_search'}],
             model='gpt-4o-mini',
@@ -1454,6 +1456,10 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
                 'en su totalidad. Busca todas las observaciones ciudadanas o de organismos que aparezcan '
                 'MENCIONADAS O CITADAS dentro del documento, junto con las respuestas que la autoridad '
                 'ambiental o el titular da a esas observaciones. '
+                'IMPORTANTE: el campo content debe ser la solicitud, consulta, reclamo, inquietud u '
+                'observacion original. El campo answer debe ser la respuesta a esa observacion. '
+                'Si solo encuentras una respuesta, conclusion, autorizacion, descripcion del proyecto '
+                'o frase de compatibilidad territorial sin la observacion que la origina, omite ese item. '
                 'Estas observaciones pueden encontrarse en secciones como "Análisis de Observaciones '
                 'Ciudadanas", "Participación Ciudadana", "Observaciones al EIA", "Respuestas a '
                 'observaciones", o similares, directamente en el cuerpo del informe.\n\n'
@@ -1515,15 +1521,22 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
 
         result = []
         for obs in raw_observations:
+            content = normalize_direct_statement(str(obs.get('content', '')))
+            answer = normalize_direct_statement(str(obs.get('answer', '')))
+            if not content or is_openai_extraction_failure_text(content):
+                snippet = truncate_for_prompt(content, max_chars=180)
+                print(f'    - ICE obs descartada (contenido vacio o no extraible): {snippet}')
+                continue
+
             result.append({
                 'sender': str(obs.get('sender', '')),
                 'addressee': str(obs.get('addressee', '')),
                 'date': str(obs.get('date', '')),
                 'URL_doc': '',
-                'content': normalize_direct_statement(str(obs.get('content', ''))),
-                'content_summary': normalize_direct_statement(str(obs.get('content', ''))),
+                'content': content,
+                'content_summary': content,
                 'content_source': 'ice_embedded_ai',
-                'answer_ice': normalize_direct_statement(str(obs.get('answer', ''))),
+                'answer_ice': answer,
                 'answer_ice_source': 'ICE',
                 'answer_expediente': '',
                 'answer_expediente_source': ''
@@ -2408,6 +2421,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             else:
                 print(f"  - No se encontraron observaciones PAC para este proyecto")
 
+            processed_pac_observations = []
             for d_idx, d in enumerate(pac_docs):
                 obs_url = d.get('DocURL', '')
                 obs_folio = d.get('Folio', '')
@@ -2546,14 +2560,19 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 )
                 o_action, o_id = backend.upsert_observation(obs_payload)
                 print(f"    [Backend] Observación {obs_folio} upserted: {o_action} (id={o_id})")
+                processed_pac_observations.append({
+                    'sender': obs_sender,
+                    'date': obs_date,
+                    'content': content,
+                    'content_summary': content_summary or content,
+                })
 
             # D. ICE EMBEDDED OBSERVATIONS
             if ice_local_path and os.path.exists(ice_local_path) and OPENAI_API_KEY and not skip_analysis:
                 print(f'    - Buscando observaciones embebidas en ICE de {expediente_id}...')
-                # Para evitar duplicados de ICE pasamos la lista vacia (o podriamos pasar pac_docs ya analizados, pero simplificamos)
                 ice_obs = extract_ice_observations_with_openai(
                     ice_local_path, expediente_id,
-                    pac_observations=[],
+                    pac_observations=processed_pac_observations,
                     temp_dir=temp_analysis_dir
                 )
                 for i_idx, i_obs in enumerate(ice_obs):

@@ -14,7 +14,67 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from typing import Any
+
+
+TRANSIENT_ERROR_PATTERNS = (
+    'connection error',
+    'connection aborted',
+    'connection reset',
+    'connection refused',
+    'connection timed out',
+    'connect timeout',
+    'read timed out',
+    'read timeout',
+    'timed out',
+    'name resolution',
+    'nameresolutionerror',
+    'failed to resolve',
+    'getaddrinfo failed',
+    'temporary failure in name resolution',
+    'dns',
+    'temporarily unavailable',
+    'remote end closed connection',
+    'max retries exceeded',
+    'service unavailable',
+    'bad gateway',
+    'gateway timeout',
+    'too many requests',
+    'rate limit',
+)
+
+
+def _is_transient_error(error: Exception) -> bool:
+    response = getattr(error, 'response', None)
+    status_code = getattr(response, 'status_code', None)
+    if status_code in {408, 425, 429, 500, 502, 503, 504, 520, 522, 524}:
+        return True
+
+    text = str(error or '').lower()
+    return any(pattern in text for pattern in TRANSIENT_ERROR_PATTERNS)
+
+
+def _retry_wait_seconds(attempt: int) -> int:
+    return min(300, 2 ** min(max(attempt, 1), 8))
+
+
+def _call_with_transient_retries(operation, description: str):
+    attempt = 1
+    while True:
+        try:
+            return operation()
+        except Exception as e:
+            if _is_transient_error(e):
+                wait = _retry_wait_seconds(attempt)
+                print(
+                    f"      [OpenAI] {description}: error transitorio; "
+                    f"reintentando en {wait}s (intento {attempt}, sin limite): {e}"
+                )
+                time.sleep(wait)
+                attempt += 1
+                continue
+            raise
 
 # ---------------------------------------------------------------------------
 # Fase 1: Limpieza de texto
@@ -422,15 +482,18 @@ def structure_with_openai(
         user_prompt = _build_batch_prompt(batch)
 
         try:
-            response = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {'role': 'system', 'content': _SYSTEM_PROMPT},
-                    {'role': 'user', 'content': user_prompt},
-                ],
-                response_format={'type': 'json_object'},
-                temperature=0.1,
-                max_tokens=16000,
+            response = _call_with_transient_retries(
+                lambda: client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {'role': 'system', 'content': _SYSTEM_PROMPT},
+                        {'role': 'user', 'content': user_prompt},
+                    ],
+                    response_format={'type': 'json_object'},
+                    temperature=0.1,
+                    max_tokens=16000,
+                ),
+                f"Lote {batch[0]['index']}-{batch[-1]['index']}",
             )
 
             result_text = response.choices[0].message.content

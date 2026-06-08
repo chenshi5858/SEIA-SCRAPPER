@@ -188,7 +188,13 @@ def fetch_tipologia_regulation_lookup(session):
     lookup = {}
 
     try:
-        response = session.get(TIPOLOGIA_OPTIONS_URL, timeout=30)
+        response = request_with_retries(
+            session,
+            'GET',
+            TIPOLOGIA_OPTIONS_URL,
+            description='Descargando catalogo de tipologias',
+            timeout=30,
+        )
         response.raise_for_status()
         soup = BeautifulSoup(response.text, 'lxml')
 
@@ -515,6 +521,103 @@ def normalize_text_token(value):
     return re.sub(r'\s+', ' ', str(value).strip().lower())
 
 
+TRANSIENT_HTTP_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504, 520, 522, 524}
+TRANSIENT_ERROR_PATTERNS = (
+    'connection error',
+    'connection aborted',
+    'connection reset',
+    'connection refused',
+    'could not connect',
+    'connection timed out',
+    'connect timeout',
+    'read timed out',
+    'read timeout',
+    'timed out',
+    'name resolution',
+    'nameresolutionerror',
+    'failed to resolve',
+    'getaddrinfo failed',
+    'temporary failure in name resolution',
+    'dns',
+    'temporarily unavailable',
+    'remote end closed connection',
+    'max retries exceeded',
+    'endpointconnectionerror',
+    'endpoint connection',
+    'service unavailable',
+    'bad gateway',
+    'gateway timeout',
+    'too many requests',
+    'rate limit',
+)
+
+
+def is_transient_network_error(error):
+    """True for network/DNS/timeout/rate-limit failures worth retrying forever."""
+    if isinstance(error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+        return True
+
+    response = getattr(error, 'response', None)
+    status_code = getattr(response, 'status_code', None)
+    if status_code in TRANSIENT_HTTP_STATUS_CODES:
+        return True
+
+    text = str(error or '').lower()
+    return any(pattern in text for pattern in TRANSIENT_ERROR_PATTERNS)
+
+
+def retry_wait_seconds(attempt):
+    """Exponential backoff capped at 5 minutes."""
+    return min(300, 2 ** min(max(attempt, 1), 8))
+
+
+def wait_before_retry(description, error, attempt):
+    wait = retry_wait_seconds(attempt)
+    print(
+        f"  - {description}: error transitorio; reintentando en {wait}s "
+        f"(intento {attempt}, sin limite): {error}"
+    )
+    time.sleep(wait)
+
+
+def request_with_retries(session, method, url, description='', timeout=30, **kwargs):
+    """HTTP request that retries transient failures indefinitely."""
+    attempt = 1
+    label = description or f'{method.upper()} {url}'
+    while True:
+        try:
+            response = session.request(method, url, timeout=timeout, **kwargs)
+            if response.status_code in TRANSIENT_HTTP_STATUS_CODES:
+                wait_before_retry(
+                    label,
+                    f'HTTP {response.status_code} {response.text[:200]}',
+                    attempt,
+                )
+                attempt += 1
+                continue
+            return response
+        except Exception as e:
+            if is_transient_network_error(e):
+                wait_before_retry(label, e, attempt)
+                attempt += 1
+                continue
+            raise
+
+
+def call_with_transient_retries(operation, description='external request'):
+    """Run an SDK operation, retrying transient failures indefinitely."""
+    attempt = 1
+    while True:
+        try:
+            return operation()
+        except Exception as e:
+            if is_transient_network_error(e):
+                wait_before_retry(description, e, attempt)
+                attempt += 1
+                continue
+            raise
+
+
 
 
 
@@ -528,7 +631,10 @@ def check_file_exists_in_drive(creds, file_name, folder_id):
 
     key = build_s3_key(folder_id, file_name)
     try:
-        creds.head_object(Bucket=S3_BUCKET_NAME, Key=key)
+        call_with_transient_retries(
+            lambda: creds.head_object(Bucket=S3_BUCKET_NAME, Key=key),
+            f'S3 head_object {key}',
+        )
         return True, key, build_s3_url(S3_BUCKET_NAME, key)
     except ClientError as e:
         err_code = str(e.response.get('Error', {}).get('Code', ''))
@@ -563,11 +669,14 @@ def upload_file_to_drive(creds, file_path, file_name, folder_id, skip_if_exists=
         elif file_name.lower().endswith('.json'):
             content_type = 'application/json'
 
-        creds.upload_file(
-            file_path,
-            S3_BUCKET_NAME,
-            key,
-            ExtraArgs={'ContentType': content_type}
+        call_with_transient_retries(
+            lambda: creds.upload_file(
+                file_path,
+                S3_BUCKET_NAME,
+                key,
+                ExtraArgs={'ContentType': content_type}
+            ),
+            f'S3 upload {key}',
         )
 
         return build_s3_url(S3_BUCKET_NAME, key)
@@ -1043,7 +1152,10 @@ def download_file_from_drive(creds, file_id, save_path):
             print('  - Error downloading file from S3: key no válido')
             return False
 
-        creds.download_file(S3_BUCKET_NAME, key, save_path)
+        call_with_transient_retries(
+            lambda: creds.download_file(S3_BUCKET_NAME, key, save_path),
+            f'S3 download {key}',
+        )
         return True
     except Exception as e:
         print(f'  - Error downloading file from S3: {e}')
@@ -1080,11 +1192,17 @@ def upload_file_to_openai(client, file_path, purpose='assistants'):
     # Returns the file ID or None if upload fails.
 
     try:
-        with open(file_path, 'rb') as f:
-            file_response = client.files.create(
-                file=f,
-                purpose=purpose
-            )
+        def _upload():
+            with open(file_path, 'rb') as f:
+                return client.files.create(
+                    file=f,
+                    purpose=purpose
+                )
+
+        file_response = call_with_transient_retries(
+            _upload,
+            f'OpenAI upload {os.path.basename(file_path)}',
+        )
         return file_response.id
     except Exception as e:
         print(f'  - Error uploading file to OpenAI: {e}')
@@ -1094,7 +1212,10 @@ def upload_file_to_openai(client, file_path, purpose='assistants'):
 def delete_file_from_openai(client, file_id):
     """Delete a file from OpenAI's Files API."""
     try:
-        client.files.delete(file_id)
+        call_with_transient_retries(
+            lambda: client.files.delete(file_id),
+            f'OpenAI delete file {file_id}',
+        )
         return True
     except Exception as e:
         print(f'  - Error deleting file from OpenAI: {e}')
@@ -1155,18 +1276,24 @@ def analyze_observation_with_openai(observation_file_path, ice_file_path, observ
                 print(f'    - Advertencia: No se pudo subir archivo ICE, continuando sin él')
         
         # Create assistant with file search capability
-        assistant = client.beta.assistants.create(
+        assistant = call_with_transient_retries(
+            lambda: client.beta.assistants.create(
             name="Analizador SEIA",
             instructions="""Eres un asistente experto en análisis de documentos ambientales del SEIA de Chile.
 Tu tarea es analizar documentos de observaciones y documentos ICE (Informe Consolidado de Evaluación).
 Debes extraer el contenido principal de las observaciones y encontrar las respuestas en los documentos ICE.""",
             model="gpt-4o-mini",
             tools=[{"type": "file_search"}]
+            ),
+            'OpenAI crear assistant Analizador SEIA',
         )
         assistant_id = assistant.id
         
         # Create thread
-        thread = client.beta.threads.create()
+        thread = call_with_transient_retries(
+            lambda: client.beta.threads.create(),
+            'OpenAI crear thread',
+        )
         thread_id = thread.id
         
         # Step 1: extract observation content
@@ -1188,18 +1315,27 @@ Metadatos:
 
     Extrae y resume la observación (o las observaciones )del documento adjunto (si no puedes extraer el contenido del documento o no es legible, quiero que solamente respondas textualmente "No se pudo extraer el contenido del documento de observación"):"""
         
-        message = client.beta.threads.messages.create(
+        message = call_with_transient_retries(
+            lambda: client.beta.threads.messages.create(
             thread_id=thread_id,
             role="user",
             content=observation_prompt,
             attachments=[{"file_id": observation_file_id, "tools": [{"type": "file_search"}]}]
+            ),
+            'OpenAI enviar prompt observacion',
         )
         
-        run = client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id)
+        run = call_with_transient_retries(
+            lambda: client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id),
+            'OpenAI ejecutar analisis observacion',
+        )
         if run.status != 'completed':
             raise Exception(f"Análisis de observación falló: {run.status}")
         
-        messages = client.beta.threads.messages.list(thread_id=thread_id)
+        messages = call_with_transient_retries(
+            lambda: client.beta.threads.messages.list(thread_id=thread_id),
+            'OpenAI listar mensajes observacion',
+        )
         obs_content = normalize_direct_statement(messages.data[0].content[0].text.value.strip())
         if not obs_content:
             obs_content = 'No se pudo extraer el contenido del documento de observación'
@@ -1218,14 +1354,23 @@ Texto extraído localmente:
 
 Si el texto sigue siendo ilegible o insuficiente, responde exactamente:
 No se pudo extraer el contenido del documento de observación"""
-            message = client.beta.threads.messages.create(
+            message = call_with_transient_retries(
+                lambda: client.beta.threads.messages.create(
                 thread_id=thread_id,
                 role="user",
                 content=fallback_prompt,
+                ),
+                'OpenAI enviar prompt fallback observacion',
             )
-            run = client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id)
+            run = call_with_transient_retries(
+                lambda: client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id),
+                'OpenAI ejecutar fallback observacion',
+            )
             if run.status == 'completed':
-                messages = client.beta.threads.messages.list(thread_id=thread_id)
+                messages = call_with_transient_retries(
+                    lambda: client.beta.threads.messages.list(thread_id=thread_id),
+                    'OpenAI listar mensajes fallback observacion',
+                )
                 fallback_obs_content = normalize_direct_statement(messages.data[0].content[0].text.value.strip())
                 if fallback_obs_content and not is_openai_extraction_failure_text(fallback_obs_content):
                     obs_content = fallback_obs_content
@@ -1250,16 +1395,25 @@ Reglas de estilo obligatorias:
 - No uses frases como "encontré que", "se observa que", "el documento indica que".
 - Entrega solo la respuesta final."""
             
-            message = client.beta.threads.messages.create(
+            message = call_with_transient_retries(
+                lambda: client.beta.threads.messages.create(
                 thread_id=thread_id,
                 role="user",
                 content=ice_answer_prompt,
                 attachments=[{"file_id": ice_file_id, "tools": [{"type": "file_search"}]}]
+                ),
+                'OpenAI enviar prompt respuesta ICE',
             )
-            run = client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id)
+            run = call_with_transient_retries(
+                lambda: client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id),
+                'OpenAI ejecutar respuesta ICE',
+            )
             if run.status != 'completed':
                 raise Exception(f"Análisis de ICE falló: {run.status}")
-            messages = client.beta.threads.messages.list(thread_id=thread_id)
+            messages = call_with_transient_retries(
+                lambda: client.beta.threads.messages.list(thread_id=thread_id),
+                'OpenAI listar mensajes respuesta ICE',
+            )
             answer_ice = normalize_direct_statement(messages.data[0].content[0].text.value.strip())
             if has_ice_response(answer_ice) == 'Sí':
                 answer_ice_source = str(ice_drive_url).strip() if ice_drive_url else ''
@@ -1312,17 +1466,26 @@ Reglas de estilo obligatorias:
 - Responde de forma directa.
 - No uses frases como "encontré que", "se observa que", "el documento indica que".
 - Entrega solo la respuesta final."""
-                message = client.beta.threads.messages.create(
+                message = call_with_transient_retries(
+                    lambda: client.beta.threads.messages.create(
                     thread_id=thread_id,
                     role="user",
                     content=exp_prompt,
                     attachments=[{"file_id": exp_fid, "tools": [{"type": "file_search"}]}]
+                    ),
+                    f'OpenAI enviar prompt expediente {exp_name}',
                 )
-                run = client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id)
+                run = call_with_transient_retries(
+                    lambda: client.beta.threads.runs.create_and_poll(thread_id=thread_id, assistant_id=assistant_id),
+                    f'OpenAI ejecutar expediente {exp_name}',
+                )
                 if run.status != 'completed':
                     print(f'      - Análisis de {exp_name} falló: {run.status}')
                     continue
-                messages = client.beta.threads.messages.list(thread_id=thread_id)
+                messages = call_with_transient_retries(
+                    lambda: client.beta.threads.messages.list(thread_id=thread_id),
+                    f'OpenAI listar mensajes expediente {exp_name}',
+                )
                 exp_answer = normalize_direct_statement(messages.data[0].content[0].text.value.strip())
                 no_answer_phrases = [
                     'no se encontró respuesta en este documento',
@@ -1370,7 +1533,10 @@ Reglas de estilo obligatorias:
             delete_file_from_openai(client, exp_fid)
         if assistant_id:
             try:
-                client.beta.assistants.delete(assistant_id)
+                call_with_transient_retries(
+                    lambda: client.beta.assistants.delete(assistant_id),
+                    f'OpenAI delete assistant {assistant_id}',
+                )
             except:
                 pass
 
@@ -1429,7 +1595,8 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
             pac_context = ''
 
         # Create assistant with file_search capability
-        assistant = client.beta.assistants.create(
+        assistant = call_with_transient_retries(
+            lambda: client.beta.assistants.create(
             name='ICE Observaciones Embebidas Extractor',
             instructions=(
                 'Eres un asistente especializado en análisis de documentos de evaluación de impacto '
@@ -1442,12 +1609,18 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
             ),
             tools=[{'type': 'file_search'}],
             model='gpt-4o-mini',
+            ),
+            'OpenAI crear assistant ICE embebidas',
         )
         assistant_id = assistant.id
 
         # Create thread and attach the ICE
-        thread = client.beta.threads.create()
-        client.beta.threads.messages.create(
+        thread = call_with_transient_retries(
+            lambda: client.beta.threads.create(),
+            'OpenAI crear thread ICE embebidas',
+        )
+        call_with_transient_retries(
+            lambda: client.beta.threads.messages.create(
             thread_id=thread.id,
             role='user',
             content=(
@@ -1483,12 +1656,17 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
                 'responde: {"observations": []}'
             ),
             attachments=[{'file_id': ice_file_id, 'tools': [{'type': 'file_search'}]}]
+            ),
+            'OpenAI enviar prompt ICE embebidas',
         )
 
         # Run and poll
-        run = client.beta.threads.runs.create_and_poll(
-            thread_id=thread.id,
-            assistant_id=assistant_id,
+        run = call_with_transient_retries(
+            lambda: client.beta.threads.runs.create_and_poll(
+                thread_id=thread.id,
+                assistant_id=assistant_id,
+            ),
+            'OpenAI ejecutar ICE embebidas',
         )
 
         if run.status != 'completed':
@@ -1496,7 +1674,10 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
             return []
 
         # Get the assistant response
-        messages = client.beta.threads.messages.list(thread_id=thread.id, order='desc', limit=1)
+        messages = call_with_transient_retries(
+            lambda: client.beta.threads.messages.list(thread_id=thread.id, order='desc', limit=1),
+            'OpenAI listar mensajes ICE embebidas',
+        )
         response_text = ''
         for msg in messages.data:
             if msg.role == 'assistant':
@@ -1555,47 +1736,49 @@ def extract_ice_observations_with_openai(ice_file_path, expediente_id, pac_obser
             delete_file_from_openai(client, ice_file_id)
         if assistant_id:
             try:
-                client.beta.assistants.delete(assistant_id)
+                call_with_transient_retries(
+                    lambda: client.beta.assistants.delete(assistant_id),
+                    f'OpenAI delete assistant {assistant_id}',
+                )
             except:
                 pass
 
 
-def download_document(url, save_path, session, max_retries=3):
+def download_document(url, save_path, session):
     # Download document from URL and save to local path.
     # Detects if document is PDF or HTML based on Content-Type or URL.
     # Returns tuple (success: bool, detected_extension: str).
     # save_path: path without extension; function appends correct extension.
-    # Retries up to max_retries times with exponential backoff on connection errors.
     if not url:
         return False, '.html'
-    for attempt in range(1, max_retries + 1):
-        try:
-            response = session.get(url, timeout=30)
-            response.raise_for_status()
-            
-            # Detect file type from Content-Type header or URL
-            content_type = response.headers.get('Content-Type', '').lower()
-            extension = '.html'
-            
-            if 'application/pdf' in content_type or url.lower().endswith('.pdf'):
-                extension = '.pdf'
-            elif 'text/html' in content_type or 'text/plain' in content_type:
-                extension = '.html'
+    try:
+        response = request_with_retries(
+            session,
+            'GET',
+            url,
+            description=f'Descargando {url}',
+            timeout=30,
+        )
+        response.raise_for_status()
 
-            if extension == '.html':
-                extension = detect_extension_from_bytes(response.content, default_ext=extension)
-            
-            with open(save_path, 'wb') as f:
-                f.write(response.content)
-            return True, extension
-        except Exception as e:
-            if attempt < max_retries:
-                wait = 2 ** attempt
-                print(f'  - Error downloading (intento {attempt}/{max_retries}), reintentando en {wait}s: {e}')
-                time.sleep(wait)
-            else:
-                print(f'  - Error downloading {url} tras {max_retries} intentos: {e}')
-                return False, '.html'
+        # Detect file type from Content-Type header or URL
+        content_type = response.headers.get('Content-Type', '').lower()
+        extension = '.html'
+
+        if 'application/pdf' in content_type or url.lower().endswith('.pdf'):
+            extension = '.pdf'
+        elif 'text/html' in content_type or 'text/plain' in content_type:
+            extension = '.html'
+
+        if extension == '.html':
+            extension = detect_extension_from_bytes(response.content, default_ext=extension)
+
+        with open(save_path, 'wb') as f:
+            f.write(response.content)
+        return True, extension
+    except Exception as e:
+        print(f'  - Error downloading {url}: {e}')
+        return False, '.html'
 
 
 def extract_documents_from_evaluacion_html(html, base=BASE):
@@ -1756,7 +1939,13 @@ def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=
         for ajax_url in ajax_endpoints:
             try:
                 print(f'  - Fetching documents from AJAX endpoint: {ajax_url}')
-                r_ajax = session.get(ajax_url, timeout=30)
+                r_ajax = request_with_retries(
+                    session,
+                    'GET',
+                    ajax_url,
+                    description=f'Descargando endpoint ICE {ajax_url}',
+                    timeout=30,
+                )
                 r_ajax.raise_for_status()
                 found, url = search_ice_in_html(r_ajax.text)
                 if found:
@@ -1843,7 +2032,13 @@ def get_expediente_documents(expediente_id, session):
     for endpoint_name, xhr_url in endpoints:
         try:
             log(f'  - Intentando endpoint {endpoint_name}...')
-            resp = session.get(xhr_url, timeout=30)
+            resp = request_with_retries(
+                session,
+                'GET',
+                xhr_url,
+                description=f'Descargando expediente {endpoint_name}',
+                timeout=30,
+            )
             
             if resp.status_code != 200:
                 log(f'    ⚠ HTTP {resp.status_code} en {endpoint_name}')
@@ -2037,7 +2232,10 @@ def create_embeddings_for_chunks(client, chunks, model='text-embedding-3-small',
         if dimensions:
             kwargs['dimensions'] = int(dimensions)
 
-        response = client.embeddings.create(**kwargs)
+        response = call_with_transient_retries(
+            lambda: client.embeddings.create(**kwargs),
+            f'OpenAI embeddings batch {i // batch_size + 1}',
+        )
         ordered = sorted(response.data, key=lambda item: item.index)
         vectors.extend(item.embedding for item in ordered)
 
@@ -2106,7 +2304,14 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             'PresentacionMax': presentacion_max or '',
         }
         try:
-            r = session.post(AJAX_SEARCH, data=payload, timeout=30)
+            r = request_with_retries(
+                session,
+                'POST',
+                AJAX_SEARCH,
+                description=f'Descargando pagina AJAX {page}',
+                timeout=30,
+                data=payload,
+            )
             r.raise_for_status()
             js = r.json()
         except Exception as e:
@@ -2148,7 +2353,13 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         log(f'\n--- Processing ({idx}/{len(projects)}): {proj_url} ---')
         
         try:
-            r = session.get(proj_url, timeout=30)
+            r = request_with_retries(
+                session,
+                'GET',
+                proj_url,
+                description=f'Descargando proyecto {proj_url}',
+                timeout=30,
+            )
             r.raise_for_status()
             soup = BeautifulSoup(r.text, 'lxml')
             has_recursos, recursos_url = check_recursos_tab_from_soup(soup)
@@ -2200,7 +2411,13 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
 
             if eval_url:
                 print(f"  - Accediendo Expediente de Evaluación: {eval_url}")
-                r2 = session.get(eval_url, timeout=30)
+                r2 = request_with_retries(
+                    session,
+                    'GET',
+                    eval_url,
+                    description=f'Descargando expediente evaluacion {eval_url}',
+                    timeout=30,
+                )
                 r2.raise_for_status()
                 eval_soup = BeautifulSoup(r2.text, 'lxml')
                 
@@ -2269,7 +2486,13 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                 if pac_url:
                     print(f"  - Accediendo Participación Ciudadana: {pac_url}")
                     try:
-                        rp = session.get(pac_url, timeout=30)
+                        rp = request_with_retries(
+                            session,
+                            'GET',
+                            pac_url,
+                            description=f'Descargando PAC {pac_url}',
+                            timeout=30,
+                        )
                         rp.raise_for_status()
                         pac_html = rp.text
                         print(f"  - PAC HTML recibido: {len(pac_html)} caracteres")

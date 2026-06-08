@@ -16,12 +16,61 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import time
 import unicodedata
 from datetime import datetime
 from typing import Any
 from urllib.parse import urljoin
 
 import requests
+
+
+TRANSIENT_HTTP_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504, 520, 522, 524}
+TRANSIENT_ERROR_PATTERNS = (
+    "connection error",
+    "connection aborted",
+    "connection reset",
+    "connection refused",
+    "could not connect",
+    "connection timed out",
+    "connect timeout",
+    "read timed out",
+    "read timeout",
+    "timed out",
+    "name resolution",
+    "nameresolutionerror",
+    "failed to resolve",
+    "getaddrinfo failed",
+    "temporary failure in name resolution",
+    "dns",
+    "temporarily unavailable",
+    "remote end closed connection",
+    "max retries exceeded",
+    "endpointconnectionerror",
+    "endpoint connection",
+    "service unavailable",
+    "bad gateway",
+    "gateway timeout",
+    "too many requests",
+    "rate limit",
+)
+
+
+def is_transient_network_error(error: Exception) -> bool:
+    if isinstance(error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+        return True
+
+    response = getattr(error, "response", None)
+    status_code = getattr(response, "status_code", None)
+    if status_code in TRANSIENT_HTTP_STATUS_CODES:
+        return True
+
+    text = str(error or "").lower()
+    return any(pattern in text for pattern in TRANSIENT_ERROR_PATTERNS)
+
+
+def retry_wait_seconds(attempt: int) -> int:
+    return min(300, 2 ** min(max(attempt, 1), 8))
 
 
 # ---------------------------------------------------------------------------
@@ -315,11 +364,15 @@ def build_icsara_observation_payload(
         observation_index=observation_index,
     )
 
+    chapter_text = normalize_text(chapter)
+    if len(chapter_text) > 500:
+        chapter_text = chapter_text[:497].rstrip() + "..."
+
     return {
         "document_id": safe_int(document_id),
         "project_case_id": safe_int(project_case_id),
         "observation_index": normalize_text(observation_index),
-        "chapter": normalize_text(chapter),
+        "chapter": chapter_text,
         "content": normalize_text(content) or "Sin contenido extraíble",
         "observation_signature": signature,
     }
@@ -364,13 +417,50 @@ class BackendClient:
         self.documents_upsert_url = urljoin(self.docs_root, "documents/upsert/")
         self.chunks_upsert_url = urljoin(self.docs_root, "document-chunks/upsert/")
 
+    def _post_json_with_retries(
+        self,
+        url: str,
+        payload: dict[str, Any],
+        label: str,
+    ) -> requests.Response:
+        """POST JSON and retry transient network/backend failures indefinitely."""
+        attempt = 1
+        while True:
+            try:
+                resp = self.session.post(
+                    url,
+                    json=payload,
+                    timeout=self.timeout,
+                )
+                if resp.status_code in TRANSIENT_HTTP_STATUS_CODES:
+                    wait = retry_wait_seconds(attempt)
+                    print(
+                        f"[WARN] {label}: HTTP {resp.status_code}; "
+                        f"reintentando en {wait}s (intento {attempt}, sin limite)"
+                    )
+                    time.sleep(wait)
+                    attempt += 1
+                    continue
+                return resp
+            except Exception as e:
+                if is_transient_network_error(e):
+                    wait = retry_wait_seconds(attempt)
+                    print(
+                        f"[WARN] {label}: error transitorio; reintentando en {wait}s "
+                        f"(intento {attempt}, sin limite): {e}"
+                    )
+                    time.sleep(wait)
+                    attempt += 1
+                    continue
+                raise
+
     def upsert_project(self, payload: dict[str, Any]) -> tuple[str, int | None]:
         """Upsert proyecto. Returns (action, project_id)."""
         try:
-            resp = self.session.post(
+            resp = self._post_json_with_retries(
                 self.projects_upsert_url,
-                json=payload,
-                timeout=self.timeout,
+                payload,
+                "project upsert",
             )
             if resp.status_code in (200, 201):
                 data = resp.json()
@@ -395,10 +485,10 @@ class BackendClient:
         for i in range(0, len(signatures), batch_size):
             batch = signatures[i : i + batch_size]
             try:
-                resp = self.session.post(
+                resp = self._post_json_with_retries(
                     self.observations_check_url,
-                    json={"signatures": batch},
-                    timeout=self.timeout,
+                    {"signatures": batch},
+                    "observation check-signatures",
                 )
                 if resp.status_code == 200:
                     data = resp.json()
@@ -411,10 +501,10 @@ class BackendClient:
     def upsert_observation(self, payload: dict[str, Any]) -> tuple[str, int | None]:
         """Upsert observación. Returns (action, observation_id)."""
         try:
-            resp = self.session.post(
+            resp = self._post_json_with_retries(
                 self.observations_upsert_url,
-                json=payload,
-                timeout=self.timeout,
+                payload,
+                "observation upsert",
             )
             if resp.status_code in (200, 201):
                 data = resp.json()
@@ -429,10 +519,10 @@ class BackendClient:
     def upsert_document(self, payload: dict[str, Any]) -> tuple[str, int | None]:
         """Upsert documento. Returns (action, document_id)."""
         try:
-            resp = self.session.post(
+            resp = self._post_json_with_retries(
                 self.documents_upsert_url,
-                json=payload,
-                timeout=self.timeout,
+                payload,
+                "document upsert",
             )
             if resp.status_code in (200, 201):
                 data = resp.json()
@@ -447,10 +537,10 @@ class BackendClient:
     def upsert_document_chunk(self, payload: dict[str, Any]) -> tuple[str, int | None]:
         """Upsert document chunk with embedding. Returns (action, chunk_id)."""
         try:
-            resp = self.session.post(
+            resp = self._post_json_with_retries(
                 self.chunks_upsert_url,
-                json=payload,
-                timeout=self.timeout,
+                payload,
+                "document chunk upsert",
             )
             if resp.status_code in (200, 201):
                 data = resp.json()
@@ -465,10 +555,10 @@ class BackendClient:
     def upsert_icsara_observation(self, payload: dict[str, Any]) -> tuple[str, int | None]:
         """Upsert observación ICSARA. Returns (action, icsara_observation_id)."""
         try:
-            resp = self.session.post(
+            resp = self._post_json_with_retries(
                 self.icsara_observations_upsert_url,
-                json=payload,
-                timeout=self.timeout,
+                payload,
+                "ICSARA observation upsert",
             )
             if resp.status_code in (200, 201):
                 data = resp.json()
@@ -479,4 +569,3 @@ class BackendClient:
         except Exception as e:
             print(f"[ERR] ICSARA observation upsert error: {e}")
             return "failed", None
-

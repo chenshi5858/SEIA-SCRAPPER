@@ -1870,6 +1870,117 @@ def extract_documents_from_pac_html(html, base=BASE):
     return result
 
 
+def extract_recipients_popup_url(cell, base=BASE):
+    """Return verDestinatarios popup URL from a recipient cell, if present."""
+    if not cell:
+        return ''
+
+    for tag in cell.find_all(True):
+        for attr_name in ('href', 'onclick'):
+            raw_value = tag.get(attr_name)
+            if not raw_value:
+                continue
+            value = html_lib.unescape(str(raw_value))
+            if 'verDestinatarios.php' not in value:
+                continue
+
+            quoted_match = re.search(
+                r'["\']([^"\']*verDestinatarios\.php\?[^"\']+)["\']',
+                value,
+                flags=re.IGNORECASE,
+            )
+            if quoted_match:
+                return urljoin(base, quoted_match.group(1).replace('&amp;', '&'))
+
+            path_match = re.search(
+                r'(/documentos/verDestinatarios\.php\?[^"\'\s,)]+)',
+                value,
+                flags=re.IGNORECASE,
+            )
+            if path_match:
+                return urljoin(base, path_match.group(1).replace('&amp;', '&'))
+
+    return ''
+
+
+def parse_recipients_popup_html(html):
+    """Extract recipient names from the SEIA popup table."""
+    if not html:
+        return []
+
+    soup = BeautifulSoup(html, 'lxml')
+    table = soup.find('table', class_='tablaFichaInterna')
+    if not table:
+        tables = soup.find_all('table')
+        for candidate in tables:
+            text = candidate.get_text(' ', strip=True)
+            if text and 'DESTINATARIOS' not in text.upper():
+                table = candidate
+                break
+
+    if not table:
+        return []
+
+    recipients = []
+    seen = set()
+    for row in table.find_all('tr'):
+        cells = row.find_all('td')
+        if not cells:
+            continue
+        text = cells[0].get_text(' ', strip=True)
+        text = re.sub(r'\s+', ' ', text).strip()
+        if not text:
+            continue
+        key = normalize_text_token(text)
+        if key in seen:
+            continue
+        seen.add(key)
+        recipients.append(text)
+
+    return recipients
+
+
+def fetch_document_recipients_from_popup(popup_url, session):
+    """Download and parse the recipient popup for expediente documents."""
+    if not popup_url or not session:
+        return []
+
+    try:
+        response = request_with_retries(
+            session,
+            'GET',
+            popup_url,
+            description=f'Descargando destinatarios {popup_url}',
+            timeout=30,
+        )
+        response.raise_for_status()
+        recipients = parse_recipients_popup_html(response.text)
+        if recipients:
+            print(f"    - Destinatarios extraidos: {len(recipients)}")
+        return recipients
+    except Exception as e:
+        print(f"    - Error extrayendo destinatarios desde popup {popup_url}: {e}")
+        return []
+
+
+def parse_recipient_cell(cell, session=None, base=BASE):
+    """Extract the literal recipient cell text plus expanded recipient details."""
+    if not cell:
+        return '', []
+
+    text = cell.get_text(' ', strip=True)
+    text = re.sub(r'\s+', ' ', text).strip()
+    popup_url = extract_recipients_popup_url(cell, base=base)
+
+    if popup_url:
+        recipients = fetch_document_recipients_from_popup(popup_url, session)
+        return text, recipients
+
+    if text:
+        return text, [text]
+    return '', []
+
+
 def check_recursos_tab_from_soup(soup, base=BASE):
     a = soup.find('a', string=lambda s: s and 'Recursos Administrativos' in s)
     if a and a.get('href'):
@@ -2099,7 +2210,14 @@ def get_expediente_documents(expediente_id, session):
             numero = cols[idx_numero].get_text(strip=True) if idx_numero is not None and idx_numero < len(cols) else ''
             folio = cols[idx_folio].get_text(strip=True) if idx_folio is not None and idx_folio < len(cols) else ''
             remitido = cols[idx_remitido].get_text(strip=True) if idx_remitido is not None and idx_remitido < len(cols) else ''
-            destinatario = cols[idx_destinatario].get_text(strip=True) if idx_destinatario is not None and idx_destinatario < len(cols) else ''
+            destinatario = ''
+            recipient_details = []
+            if idx_destinatario is not None and idx_destinatario < len(cols):
+                destinatario, recipient_details = parse_recipient_cell(
+                    cols[idx_destinatario],
+                    session=session,
+                    base=BASE,
+                )
             fecha = cols[idx_fecha].get_text(strip=True) if idx_fecha is not None and idx_fecha < len(cols) else ''
             
             # Extraer URL del documento (puede estar en un link dentro de la celda)
@@ -2122,6 +2240,7 @@ def get_expediente_documents(expediente_id, session):
                     'Nombre del documento': doc_name,
                     'Remitido por': remitido,
                     'Destinatario': destinatario,
+                    'Destinatario Detalle': recipient_details,
                     'Fecha': fecha,
                     'URL Documento': doc_url
                 })
@@ -2521,6 +2640,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                     edoc_folio = edoc.get('Folio', '')
                     edoc_remitido = edoc.get('Remitido por', '')
                     edoc_destinatario = edoc.get('Destinatario', '')
+                    edoc_recipient_details = edoc.get('Destinatario Detalle', [])
                     edoc_fecha = edoc.get('Fecha', '')
 
                     if not edoc_url:
@@ -2559,6 +2679,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                             sea_submitted_at=edoc_fecha,
                             uploaded_by=edoc_remitido,
                             recipient=edoc_destinatario,
+                            recipient_details=edoc_recipient_details,
                         )
                         ed_action, ed_id = backend.upsert_document(edoc_payload)
                         expediente_files_metadata.append({'name': edoc_final_name, 'drive_url': build_s3_url(S3_BUCKET_NAME, build_s3_key(exp_storage_prefix, edoc_final_name))})

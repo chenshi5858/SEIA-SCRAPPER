@@ -86,6 +86,32 @@ def normalize_text(value: Any) -> str:
     return text
 
 
+def normalize_text_list(value: Any) -> list[str]:
+    """Normalize a sequence of text values for JSON/API payloads."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw_items = [value]
+    else:
+        try:
+            raw_items = list(value)
+        except TypeError:
+            raw_items = [value]
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        text = normalize_text(item)
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append(text)
+    return normalized
+
+
 def sha1_text(value: str) -> str:
     """SHA1 hex digest para firmas de deduplicación."""
     return hashlib.sha1(value.encode("utf-8", errors="ignore")).hexdigest()
@@ -296,8 +322,14 @@ def build_document_payload(
     sea_submitted_at: str = "",
     uploaded_by: str = "",
     recipient: str = "",
+    recipient_details: list[str] | None = None,
 ) -> dict[str, Any]:
     """Construye payload para POST /api/docs/documents/upsert/."""
+    recipient_details_list = normalize_text_list(recipient_details)
+    recipient_text = normalize_text(recipient)
+    if len(recipient_text) > 255:
+        recipient_text = recipient_text[:252].rstrip() + "..."
+
     return {
         "project_case_id": safe_int(project_case_id),
         "original_filename": normalize_text(original_filename),
@@ -306,7 +338,8 @@ def build_document_payload(
         "document_type": document_type,
         "sea_submitted_at": normalize_backend_date(sea_submitted_at, default=datetime.utcnow().strftime('%Y-%m-%d')),
         "uploaded_by": normalize_text(uploaded_by) or "SEIA Scraper",
-        "recipient": normalize_text(recipient),
+        "recipient": recipient_text,
+        "recipient_details": recipient_details_list,
     }
 
 

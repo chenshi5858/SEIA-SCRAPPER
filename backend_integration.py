@@ -429,15 +429,23 @@ class BackendClient:
         self,
         core_root: str = "",
         docs_root: str = "",
+        api_key: str = "",
         timeout: int = 60,
     ):
         self.core_root = (core_root or os.getenv("BACKEND_CORE_API_ROOT", "")).rstrip("/") + "/"
         self.docs_root = (docs_root or os.getenv("BACKEND_DOCS_API_ROOT", "")).rstrip("/") + "/"
+        self.api_key = (api_key or os.getenv("SEA_API_KEY", "")).strip()
         self.timeout = timeout
+
+        if not self.api_key:
+            raise ValueError(
+                "SEA_API_KEY no esta configurada. Agregala al archivo .env del scraper."
+            )
 
         self.session = requests.Session()
         self.session.headers.update({
             "Accept": "application/json",
+            "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             "User-Agent": "SEIA-Scraper/2.0",
         })

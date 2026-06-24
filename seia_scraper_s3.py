@@ -580,14 +580,30 @@ def wait_before_retry(description, error, attempt):
     time.sleep(wait)
 
 
-def request_with_retries(session, method, url, description='', timeout=30, **kwargs):
-    """HTTP request that retries transient failures indefinitely."""
+def request_with_retries(
+    session,
+    method,
+    url,
+    description='',
+    timeout=30,
+    retry_limits_by_status=None,
+    **kwargs,
+):
+    """HTTP request with optional per-status limits; network failures retry forever."""
     attempt = 1
     label = description or f'{method.upper()} {url}'
+    retry_limits_by_status = retry_limits_by_status or {}
     while True:
         try:
             response = session.request(method, url, timeout=timeout, **kwargs)
             if response.status_code in TRANSIENT_HTTP_STATUS_CODES:
+                retry_limit = retry_limits_by_status.get(response.status_code)
+                if retry_limit is not None and attempt >= retry_limit:
+                    print(
+                        f"  - {label}: HTTP {response.status_code} persistente; "
+                        f"se agotaron {retry_limit} intentos. Omitiendo recurso."
+                    )
+                    return response
                 wait_before_retry(
                     label,
                     f'HTTP {response.status_code} {response.text[:200]}',
@@ -1758,6 +1774,7 @@ def download_document(url, save_path, session):
             url,
             description=f'Descargando {url}',
             timeout=30,
+            retry_limits_by_status={500: 10},
         )
         response.raise_for_status()
 

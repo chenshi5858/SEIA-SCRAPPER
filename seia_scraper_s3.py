@@ -2095,16 +2095,72 @@ def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=
     return False, ''
 
 
-def classify_document_type(doc_name, presentation_type=''):
+SEA_SERVICE_PATTERNS = (
+    'servicio evaluacion ambiental',
+    'servicio de evaluacion ambiental',
+)
+
+OAECA_UPLOADER_DOCUMENT_RULES = (
+    ('SOLICITUD_OAECA', 'oficio solicitud de evaluacion'),
+    ('REITERA_OAECA', 'oficio reitera solicitud de pronunciamiento'),
+)
+
+OAECA_RECIPIENT_DOCUMENT_RULES = (
+    ('OFICIO_OAECA_NO_PARTICIPACION', 'oficio no participacion en la evaluacion'),
+    ('OFICIO_OAECA_OBSERVACIONES', 'oficio pronunciamiento con observaciones'),
+    ('OFICIO_OAECA_CONFORME', 'oficio pronunciamiento conforme'),
+    ('OFICIO_OAECA_OTRO', 'oficio pronunciamiento'),
+)
+
+
+def normalize_document_match_text(value):
+    """Normalize document metadata for robust case/accent/punctuation matching."""
+    text = normalize_typology_text(value)
+    text = re.sub(r'[^a-z0-9]+', ' ', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def document_text_contains(value, pattern):
+    return pattern in normalize_document_match_text(value)
+
+
+def is_sea_service_text(value):
+    text = normalize_document_match_text(value)
+    return any(pattern in text for pattern in SEA_SERVICE_PATTERNS)
+
+
+def iter_recipient_details(recipient_details):
+    if not recipient_details:
+        return []
+    if isinstance(recipient_details, (list, tuple, set)):
+        return recipient_details
+    return [recipient_details]
+
+
+def has_sea_service_recipient_detail(recipient_details):
+    return any(is_sea_service_text(recipient) for recipient in iter_recipient_details(recipient_details))
+
+
+def classify_document_type(doc_name, presentation_type='', uploaded_by='', recipient_details=None):
     """Clasifica un documento de expediente según su nombre original del HTML.
 
     Debe ejecutarse sobre el nombre *crudo* (antes de sanitizar), ya que la
     sanitización elimina los paréntesis que contienen las siglas (ICE), (DIA), etc.
 
-    Retorna uno de: ICSARA_ADENDA, ICSARA_DIA, ICSARA_EIA, ICE, DIA, OTROS.
+    Retorna tipos base (ICSARA_*, ICE, DIA, OTROS) y tipos OAECA cuando aplica.
     """
     name_lower = normalize_typology_text(doc_name)
     presentation_lower = normalize_typology_text(presentation_type)
+
+    if is_sea_service_text(uploaded_by):
+        for document_type, title_pattern in OAECA_UPLOADER_DOCUMENT_RULES:
+            if document_text_contains(doc_name, title_pattern):
+                return document_type
+
+    if has_sea_service_recipient_detail(recipient_details):
+        for document_type, title_pattern in OAECA_RECIPIENT_DOCUMENT_RULES:
+            if document_text_contains(doc_name, title_pattern):
+                return document_type
 
     # ICSARA variants — siempre contienen "aclaraciones" + el tipo específico
     if 'aclaraciones' in name_lower and 'informe consolidado' in name_lower:
@@ -2664,7 +2720,12 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
                         continue
 
                     # Clasificar tipo de documento ANTES de sanitizar el nombre
-                    edoc_type = classify_document_type(edoc_name_raw, tipo_present)
+                    edoc_type = classify_document_type(
+                        edoc_name_raw,
+                        tipo_present,
+                        uploaded_by=edoc_remitido,
+                        recipient_details=edoc_recipient_details,
+                    )
 
                     # Sanitize filename
                     safe_name = re.sub(r'[^\w\-.]', '_', edoc_name_raw)[:80]

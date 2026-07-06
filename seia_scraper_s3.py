@@ -52,31 +52,55 @@ BASE_FILTERS = {
     'projectStatus': '507,4,1000,8,30,5,60,40',
 }
 
-SECTOR_ID_TIPOEXPEDIENTE = {
-    'mineria': '139,700,701,140,702,141-706,703,142,143-704,705',
-    'energia': os.getenv('SEIA_ID_TIPOEXPEDIENTE_ENERGIA', '').strip(),
+MINERIA_PROJECT_TYPES = (
+    os.getenv('SEIA_ID_TIPOEXPEDIENTE_MINERIA', '').strip()
+    or '139,700,701,140,702,141-706,703,142,143-704,705'
+)
+ENERGIA_PROJECT_TYPES = (
+    os.getenv('SEIA_ID_TIPOEXPEDIENTE_ENERGIA', '').strip()
+    or '107-200-2167549305,108-201,109-202-2167549307,110-203-2167549308'
+)
+
+PROJECT_SECTOR_FILTERS = {
+    'mineria': {
+        **BASE_FILTERS,
+        'id_tipoexpediente': MINERIA_PROJECT_TYPES,
+    },
+    'energia': {
+        **BASE_FILTERS,
+        'productiveSector': '7',
+        'tipoPresentacion': 'DIA',
+        'projectStatus': '4,5,30,8,507,1000,40,60',
+        'id_tipoexpediente': ENERGIA_PROJECT_TYPES,
+    },
 }
 
-FILTERS = {
-    **BASE_FILTERS,
-    'id_tipoexpediente': SECTOR_ID_TIPOEXPEDIENTE['mineria'],
+SECTOR_ID_TIPOEXPEDIENTE = {
+    sector: sector_filters['id_tipoexpediente']
+    for sector, sector_filters in PROJECT_SECTOR_FILTERS.items()
 }
+
+FILTERS = dict(PROJECT_SECTOR_FILTERS['mineria'])
+
+
+def normalize_project_sector(project_sector):
+    """Return a supported sector key, defaulting to mineria for compatibility."""
+    sector = str(project_sector or 'mineria').strip().lower()
+    return sector if sector in PROJECT_SECTOR_FILTERS else 'mineria'
 
 
 def resolve_filters(project_sector, id_tipoexpediente_override=None):
     """Resolve AJAX filters for selected sector, allowing manual override."""
-    sector = str(project_sector or 'mineria').strip().lower()
-    if sector not in SECTOR_ID_TIPOEXPEDIENTE:
-        sector = 'mineria'
+    sector = normalize_project_sector(project_sector)
 
-    selected = str(id_tipoexpediente_override or '').strip() or SECTOR_ID_TIPOEXPEDIENTE.get(sector, '')
+    merged = dict(PROJECT_SECTOR_FILTERS[sector])
+    selected = str(id_tipoexpediente_override or '').strip() or merged.get('id_tipoexpediente', '')
     if not selected:
         raise ValueError(
             f"No hay filtro id_tipoexpediente configurado para sector='{sector}'. "
-            "Usa --id-tipoexpediente o define SEIA_ID_TIPOEXPEDIENTE_ENERGIA en .env."
+            "Usa --id-tipoexpediente o define SEIA_ID_TIPOEXPEDIENTE_<SECTOR> en .env."
         )
 
-    merged = dict(BASE_FILTERS)
     merged['id_tipoexpediente'] = selected
     return merged
 
@@ -2450,9 +2474,10 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
            embedding_doc_types=None, embedding_max_docs=None,
            process_reused_icsara=True):
     
+    project_sector = normalize_project_sector(project_sector)
     session = requests.Session()
     session.headers.update({'User-Agent': 'Mozilla/5.0 (compatible; SEIA-scraper/2.0)'} )
-    active_filters = dict(filters or FILTERS)
+    active_filters = dict(filters) if filters else resolve_filters(project_sector)
 
     print("\n=== Inicializando Cliente Backend (V2 Continuo) ===")
     backend = BackendClient()
@@ -2480,6 +2505,11 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
         openai_client = OpenAI(api_key=OPENAI_API_KEY)
 
     print('Requesting project list via AJAX endpoint...')
+    print(
+        f"  - Sector: {project_sector} | Presentacion: {active_filters.get('tipoPresentacion', '')} "
+        f"| Sector productivo: {active_filters.get('productiveSector', '')} "
+        f"| Tipologias: {active_filters.get('id_tipoexpediente', '')}"
+    )
     all_projects = []
     page = 1
     per_page = 17
@@ -2487,6 +2517,7 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
     while True:
         payload = {
             'selectRegion': active_filters.get('selectRegion', ''),
+            'productiveSector': active_filters.get('productiveSector', ''),
             'tipoPresentacion': active_filters.get('tipoPresentacion', ''),
             'projectStatus': active_filters.get('projectStatus', ''),
             'id_tipoexpediente': active_filters.get('id_tipoexpediente', ''),
@@ -3034,7 +3065,17 @@ if __name__ == '__main__':
     parser.add_argument('--max-pages', type=int, default=None, help='Max pages')
     parser.add_argument('--presentacion-min', default=None, help='Fecha de presentación desde (dd/mm/yyyy)')
     parser.add_argument('--presentacion-max', default=None, help='Fecha de presentación hasta (dd/mm/yyyy)')
-    parser.add_argument('--project-sector', default='mineria', help='Project sector')
+    parser.add_argument(
+        '--project-sector',
+        choices=sorted(PROJECT_SECTOR_FILTERS.keys()),
+        default='mineria',
+        help='Project sector filter preset',
+    )
+    parser.add_argument(
+        '--id-tipoexpediente',
+        default=None,
+        help='Override comma-separated project type filter for the selected sector',
+    )
     parser.add_argument('--skip-analysis', action='store_true', help='Skip analysis')
     parser.add_argument('--incremental', action='store_true', help='Incremental mode')
     parser.add_argument('--embeddings', action='store_true', help='Generate and upload embeddings')
@@ -3049,12 +3090,14 @@ if __name__ == '__main__':
     print(f"📝 Log guardado en: {log_file}")
 
     try:
+        selected_filters = resolve_filters(args.project_sector, args.id_tipoexpediente)
         scrape(
             headless=args.headless,
             out_xlsx=args.out_xlsx,
             max_pages=args.max_pages,
             presentacion_min=args.presentacion_min,
             presentacion_max=args.presentacion_max,
+            filters=selected_filters,
             project_sector=args.project_sector,
             skip_analysis=args.skip_analysis,
             incremental=args.incremental,

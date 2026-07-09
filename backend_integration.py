@@ -204,6 +204,7 @@ def build_project_payload(
     submitted_at: str = "",
     status: str = "",
     has_administrative_appeal: bool = False,
+    description: str | None = None,
 ) -> dict[str, Any]:
     """Construye payload para POST /api/core/projects/upsert/."""
 
@@ -237,7 +238,7 @@ def build_project_payload(
     except ValueError:
         inv_val = 0.0
 
-    return {
+    payload = {
         "case_id": safe_int(case_id),
         "project_url": normalize_text(project_url) or f"https://seia.sea.gob.cl/expediente/expediente.php?id_expediente={case_id}",
         "name": normalize_text(name) or f"Proyecto {case_id}",
@@ -252,6 +253,12 @@ def build_project_payload(
         "status": backend_status,
         "has_administrative_appeal": bool(has_administrative_appeal),
     }
+
+    description_text = normalize_text(description)
+    if description_text:
+        payload["description"] = description_text
+
+    return payload
 
 
 def build_observation_payload(

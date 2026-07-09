@@ -2040,6 +2040,69 @@ def extract_expediente_id_from_url(url):
     return m.group(1) if m else ''
 
 
+def extract_project_description_from_soup(soup):
+    """Extract full project description from the Antecedentes Generales tab."""
+    if not soup:
+        return ''
+
+    description_block = None
+    label = soup.find(
+        lambda tag: (
+            tag.name in ('span', 'h4', 'h5', 'h6', 'div')
+            and normalize_typology_text(tag.get_text(' ', strip=True)) == 'descripcion del proyecto'
+        )
+    )
+    if label:
+        row = label.find_parent(
+            lambda tag: tag.name == 'div'
+            and 'sg-row-file-data' in (tag.get('class') or [])
+        )
+        if row:
+            description_block = row.find(class_='sg-description-file')
+        if not description_block:
+            description_block = label.find_next(class_='sg-description-file')
+
+    if not description_block:
+        description_block = soup.find(class_='sg-description-file')
+
+    if not description_block:
+        return ''
+
+    for noisy in description_block.find_all(['script', 'style']):
+        noisy.decompose()
+    for br in description_block.find_all('br'):
+        br.replace_with('\n')
+
+    text = description_block.get_text('\n', strip=True)
+    return clean_extracted_text(text)
+
+
+def fetch_project_description(expediente_id, session, soup=None, base=BASE):
+    """Fetch project description, using the already loaded page when possible."""
+    description = extract_project_description_from_soup(soup)
+    if description:
+        return description
+
+    if not expediente_id or not session:
+        return ''
+
+    ficha_url = f'{base}/expediente/ficha/fichaPrincipal.php?modo=normal&id_expediente={expediente_id}'
+    try:
+        response = request_with_retries(
+            session,
+            'GET',
+            ficha_url,
+            description=f'Descargando ficha principal {expediente_id}',
+            timeout=30,
+        )
+        response.raise_for_status()
+        ficha_soup = BeautifulSoup(response.text, 'lxml')
+        return extract_project_description_from_soup(ficha_soup)
+    except Exception as e:
+        print(f"  - No se pudo extraer descripcion del proyecto {expediente_id}: {e}")
+        return ''
+
+
 def extract_ice_url_from_eval_html(html, base=BASE, session=None, expediente_id=None):
     # Search for 'Informe consolidado de la evaluación de impacto ambiental (ICE)' document in evaluation HTML.
     # Returns tuple (exists: bool, url: str).
@@ -2600,12 +2663,16 @@ def scrape(headless, out_xlsx, max_pages=None, presentacion_min=None, presentaci
             fecha_pres = meta.get('FECHA_PRESENTACION_FORMAT') or meta.get('FECHA_PRESENTACION') or ''
             estado = meta.get('ESTADO_PROYECTO') or meta.get('ESTADO') or ''
             expediente_id = extract_expediente_id_from_url(proj_url)
+            project_description = fetch_project_description(expediente_id, session, soup)
+            if project_description:
+                print(f"  - Descripcion del proyecto extraida ({len(project_description)} caracteres)")
 
             # A. UPSERT PROJECT
             project_payload = build_project_payload(
                 case_id=expediente_id, project_url=proj_url, name=nombre, presentation_type=tipo_present,
                 commune=comuna, region=region, project_type=tipo_proy, regulation=regulacion, holder=titular,
                 investment_mmusd=inversion, submitted_at=fecha_pres, status=estado, has_administrative_appeal=has_recursos,
+                description=project_description,
             )
             action, p_id = backend.upsert_project(project_payload)
             print(f"  [Backend] Proyecto {expediente_id} upserted: {action}")
